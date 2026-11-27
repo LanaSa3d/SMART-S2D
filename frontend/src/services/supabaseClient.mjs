@@ -239,8 +239,8 @@ function createSupabaseRestClient(config) {
         const response = await fetch(`${baseUrl}/auth/v1/user`, {
           headers: authHeaders(config.supabaseAnonKey, session.access_token),
         });
-        if (!response.ok) return { data: { user: null }, error: await readError(response) };
-        return { data: { user: await response.json() }, error: null };
+        const { data: user, error } = await readJsonResponse(response);
+        return { data: { user }, error };
       },
     },
 
@@ -346,9 +346,12 @@ async function executeQuery(baseUrl, anonKey, query) {
   });
 
   if (!response.ok) return { data: null, error: await readError(response) };
-  if (response.status === 204) return { data: null, error: null };
+  if (query.method !== "GET" && !query.returnRepresentation && !query.singleResult) {
+    return { data: null, error: null };
+  }
 
-  const data = await response.json();
+  const { data, error } = await readJsonResponse(response);
+  if (error) return { data: null, error };
   return {
     data: query.singleResult ? data?.[0] ?? null : data,
     error: null,
@@ -366,8 +369,7 @@ async function rpcRequest(baseUrl, anonKey, name, payload) {
     body: JSON.stringify(payload ?? {}),
   });
 
-  if (!response.ok) return { data: null, error: await readError(response) };
-  return { data: await response.json(), error: null };
+  return readJsonResponse(response);
 }
 
 async function authRequest(baseUrl, anonKey, path, options) {
@@ -380,9 +382,8 @@ async function authRequest(baseUrl, anonKey, path, options) {
     body: JSON.stringify(options.body),
   });
 
-  if (!response.ok) return { data: null, error: await readError(response) };
-
-  const data = await response.json();
+  const { data, error } = await readJsonResponse(response);
+  if (error) return { data: null, error };
   if (options.storeSession && data.access_token) {
     const session = {
       access_token: data.access_token,
@@ -428,6 +429,21 @@ function writeSession(session) {
 
 function clearSession() {
   localStorage.removeItem(SESSION_KEY);
+}
+
+async function readJsonResponse(response) {
+  if (!response.ok) return { data: null, error: await readError(response) };
+
+  try {
+    return { data: await response.json(), error: null };
+  } catch {
+    return {
+      data: null,
+      error: {
+        message: `Supabase returned an incomplete or invalid response (HTTP ${response.status}). Refresh and check whether your changes were saved before trying again.`,
+      },
+    };
+  }
 }
 
 async function readError(response) {
