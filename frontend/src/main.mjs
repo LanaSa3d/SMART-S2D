@@ -107,6 +107,8 @@ const state = {
   reportFormat: "XML",
   reportScope: "Project",
   authMode: "signIn",
+  companyAction: "create",
+  editingProjectId: "",
   notice: "",
   error: "",
 };
@@ -194,8 +196,8 @@ function render() {
   }
 
   root.innerHTML = `
-    <div class="app-shell">
-      ${renderSidebar()}
+    <div class="app-shell workspace-shell ${state.selectedProject ? "" : "workspace-atlas"}">
+      ${renderWorkspaceHeader()}
       <main class="main-surface">
         ${renderTopbar()}
         ${renderFeedback()}
@@ -365,10 +367,10 @@ function setAuthFieldError(field, message) {
   else field.removeAttribute("aria-invalid");
 }
 
-function renderSidebar() {
+function renderWorkspaceHeader() {
   const projectOpen = Boolean(state.selectedProject);
   return `
-    <aside class="sidebar">
+    <header class="workspace-header">
       <div class="brand-row">
         <div class="hex-mark small">S</div>
         <div>
@@ -377,46 +379,40 @@ function renderSidebar() {
         </div>
       </div>
 
-      <nav class="module-nav">
-        <button class="${!projectOpen ? "active" : ""}" data-action="go-workspace">Workspace</button>
+      <nav class="module-nav" aria-label="Workspace navigation">
+        <button class="${!projectOpen ? "active" : ""}" data-action="go-workspace" ${projectOpen ? "" : 'aria-current="page"'}>Workspace</button>
         ${MODULES.map(
           ([id, label]) => `
-            <button class="${state.activeModule === id && projectOpen ? "active" : ""}" data-action="set-module" data-module="${id}" ${projectOpen ? "" : "disabled"}>
+            <button class="${state.activeModule === id && projectOpen ? "active" : ""}" data-action="set-module" data-module="${id}" ${projectOpen ? "" : "disabled"} ${projectOpen && state.activeModule === id ? 'aria-current="page"' : ""}>
               ${label}
             </button>
           `,
         ).join("")}
       </nav>
 
-      <section class="sidebar-block">
-        <div class="section-title">Company</div>
-        <strong>${escapeHtml(state.selectedOrganization?.name ?? "None selected")}</strong>
-        <span>${escapeHtml(state.activeRole)}</span>
-      </section>
+      ${renderWorkspaceActions()}
+    </header>
+  `;
+}
 
-      <section class="sidebar-block">
-        <div class="section-title">Project</div>
-        <strong>${escapeHtml(state.selectedProject?.name ?? "No project open")}</strong>
-        <span>${state.requirements.length} requirement(s)</span>
-      </section>
-    </aside>
+function renderThemeToggle() {
+  const next = document.documentElement.dataset.theme === "light" ? "Dark" : "Light";
+  return `<button class="ghost-button theme-toggle" type="button" data-theme-toggle>${next} mode</button>`;
+}
+
+function renderWorkspaceActions() {
+  return `
+    <div class="topbar-actions" role="group" aria-label="Workspace actions">
+      <span class="role-chip">${escapeHtml(state.activeRole)}</span>
+      ${renderThemeToggle()}
+      <button class="ghost-button" data-action="refresh" type="button">Refresh</button>
+      <button class="secondary-button" data-action="sign-out" type="button">Sign out</button>
+    </div>
   `;
 }
 
 function renderTopbar() {
-  return `
-    <header class="topbar">
-      <div>
-        <p class="eyebrow">${state.selectedProject ? "Project workspace" : "Workspace dashboard"}</p>
-        <h1>${escapeHtml(state.selectedProject?.name ?? "Open or create a SMART-S2D project")}</h1>
-      </div>
-      <div class="topbar-actions">
-        <span class="role-chip">${escapeHtml(state.activeRole)}</span>
-        <button class="ghost-button" data-action="refresh">Refresh</button>
-        <button class="secondary-button" data-action="sign-out">Sign out</button>
-      </div>
-    </header>
-  `;
+  return `<header class="topbar"><h1>${escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>`;
 }
 
 function renderFeedback() {
@@ -430,70 +426,69 @@ function renderFeedback() {
 function renderWorkspaceDashboard() {
   const canManageOrg = canManageOrganization(state.selectedOrganization?.role);
   const canCreateProjects = canCreateProject(state.selectedOrganization?.role);
+  const editingProject = state.projects.find((project) => project.id === state.editingProjectId);
   return `
+    <p class="glass-map-intro">Set up a company, open a project, and start capturing requirements.</p>
+    <ol class="glass-map" aria-label="Workspace setup progress">
+      <li ${state.selectedOrganization ? 'class="glass-map-complete"' : 'aria-current="step"'}>
+        <span class="glass-map-marker" aria-hidden="true">${state.selectedOrganization ? "✓" : "1"}</span><strong>Company</strong>
+        ${state.selectedOrganization ? '<span class="auth-visually-hidden">completed</span>' : ""}
+      </li>
+      <li ${state.selectedOrganization ? 'aria-current="step"' : ''}>
+        <span class="glass-map-marker" aria-hidden="true">2</span><strong>Project</strong>
+      </li>
+      <li><span class="glass-map-marker" aria-hidden="true">3</span><strong>Requirements</strong></li>
+    </ol>
     <section class="workspace-grid">
-      <article class="panel hero-panel">
-        <p class="eyebrow">Start here</p>
-        <h2>Create, join, or open a SMART-S2D company.</h2>
-      </article>
-
-      <article class="panel">
+      <article class="panel workspace-companies">
         <div class="section-heading">
-          <h2>Companies</h2>
+          <h2>Company setup</h2>
           <span class="count-pill">${state.organizations.length}</span>
         </div>
-        <div class="split-stack">
-          <form class="stack-form">
-            <input data-form-field="organizationName" placeholder="Company name" />
-            <input data-form-field="organizationDescription" placeholder="Description" />
-            <button class="primary-button" data-action="create-organization" type="button">Create company</button>
-          </form>
-          <form class="stack-form">
-            <input data-form-field="inviteCode" inputmode="numeric" maxlength="6" placeholder="6 digit invite code" />
-            <button class="secondary-button" data-action="join-organization" type="button">Join company</button>
-          </form>
-        </div>
+        ${renderCompanyActions()}
         <div class="list-stack">
           ${state.organizations.map(renderOrganizationCard).join("") || `<p class="muted">No companies yet.</p>`}
         </div>
       </article>
 
-      <article class="panel">
+      <article class="panel workspace-projects ${state.selectedOrganization ? "" : "workspace-projects-empty"}">
         <div class="section-heading">
           <h2>Projects</h2>
           <span class="count-pill">${state.projects.length}</span>
         </div>
         ${
           state.selectedOrganization && canCreateProjects
-            ? `<form class="stack-form">
-                <input data-form-field="projectName" placeholder="Project name" />
-                <input data-form-field="projectDescription" placeholder="Description" />
+            ? `<form class="stack-form project-create">
+                <label class="field"><span>Project name</span><input data-form-field="projectName" /></label>
+                <label class="field"><span>Description (optional)</span><input data-form-field="projectDescription" /></label>
                 <button class="primary-button" data-action="create-project" type="button">Create project</button>
               </form>`
             : state.selectedOrganization
               ? `<p class="muted">Your current company role can view assigned work but cannot create projects.</p>`
-            : `<p class="muted">Select or create a company first.</p>`
+            : `<div class="workspace-empty"><div><h3>No projects yet</h3><p>Select, create, or join a company to see its projects.</p></div></div>`
         }
         <div class="list-stack">
-          ${state.projects.map(renderProjectCard).join("") || `<p class="muted">No projects yet.</p>`}
+          ${state.projects.map(renderProjectCard).join("") || (state.selectedOrganization ? `<p class="muted">No projects yet.</p>` : "")}
         </div>
-        ${
-          state.selectedProject && canManageProject(state.selectedOrganization?.role, state.selectedProject, state.session?.user?.id)
-            ? `<form class="stack-form edit-block">
-                <input data-form-field="projectUpdateName" value="${escapeHtml(state.selectedProject.name)}" placeholder="Project name" />
-                <input data-form-field="projectUpdateDescription" value="${escapeHtml(state.selectedProject.description || "")}" placeholder="Description" />
-                <select data-form-field="projectUpdateStatus">
-                  ${["Active", "Archived"].map((status) => `<option ${state.selectedProject.status === status ? "selected" : ""}>${status}</option>`).join("")}
-                </select>
-                <button class="secondary-button" data-action="update-selected-project" type="button">Save project changes</button>
-              </form>`
-            : ""
-        }
+        ${editingProject && canManageProject(state.selectedOrganization?.role, editingProject, state.session?.user?.id)
+          ? `<form class="stack-form edit-block project-editor" aria-labelledby="project-editor-title" data-project-id="${escapeHtml(editingProject.id)}">
+              <h3 id="project-editor-title">Edit project</h3>
+              <label class="field"><span>Project name</span><input data-form-field="projectUpdateName" value="${escapeHtml(editingProject.name)}" /></label>
+              <label class="field"><span>Description</span><input data-form-field="projectUpdateDescription" value="${escapeHtml(editingProject.description || "")}" /></label>
+              <label class="field"><span id="project-update-status-label">Status</span><select aria-labelledby="project-update-status-label" data-form-field="projectUpdateStatus">
+                ${["Active", "Archived"].map((status) => `<option ${editingProject.status === status ? "selected" : ""}>${status}</option>`).join("")}
+              </select></label>
+              <div class="button-row">
+                <button class="ghost-button" data-action="cancel-project-update" type="button">Cancel</button>
+                <button class="primary-button" data-action="update-selected-project" type="button">Save project changes</button>
+              </div>
+            </form>`
+          : ""}
       </article>
 
       ${
         state.selectedOrganization
-          ? `<article class="panel">
+          ? `<article class="panel workspace-company-controls">
               <div class="section-heading">
                 <div>
                   <p class="eyebrow">Company controls</p>
@@ -510,6 +505,27 @@ function renderWorkspaceDashboard() {
           : ""
       }
     </section>
+  `;
+}
+
+function renderCompanyActions() {
+  return `
+        <fieldset class="workspace-company-actions">
+          <legend class="auth-visually-hidden">Company action</legend>
+          <input class="auth-visually-hidden" type="radio" name="company-action" id="company-create" value="create" ${state.companyAction === "create" ? "checked" : ""} />
+          <input class="auth-visually-hidden" type="radio" name="company-action" id="company-join" value="join" ${state.companyAction === "join" ? "checked" : ""} />
+          <label for="company-create">Create</label>
+          <label for="company-join">Join with code</label>
+          <form class="stack-form workspace-create">
+            <label class="field"><span>Company name</span><input data-form-field="organizationName" placeholder="e.g. Northstar Engineering" /></label>
+            <label class="field"><span>Description (optional)</span><input data-form-field="organizationDescription" /></label>
+            <button class="primary-button" data-action="create-organization" type="button">Create company</button>
+          </form>
+          <form class="stack-form workspace-join">
+            <label class="field"><span>Company invite code</span><input data-form-field="inviteCode" inputmode="numeric" maxlength="6" placeholder="6 digits" /></label>
+            <button class="secondary-button" data-action="join-organization" type="button">Join company</button>
+          </form>
+        </fieldset>
   `;
 }
 
@@ -961,6 +977,10 @@ function renderReportSelect(name, label, options) {
 }
 
 function bindEvents() {
+  root.querySelectorAll('[name="company-action"]').forEach((option) => {
+    option.addEventListener("change", () => { state.companyAction = option.value; });
+  });
+
   root.querySelectorAll("[data-action]").forEach((element) => {
     if (element.tagName === "SELECT") {
       element.addEventListener("change", handleAction);
@@ -1053,7 +1073,8 @@ async function handleAction(event) {
     if (action === "update-organization") await handleSelectOrganization(element.dataset.id);
     if (action === "delete-organization") await handleDeleteOrganization(element.dataset.id);
     if (action === "select-project") await handleSelectProject(element.dataset.id);
-    if (action === "update-project") await handleSelectProject(element.dataset.id);
+    if (action === "update-project") state.editingProjectId = element.dataset.id;
+    if (action === "cancel-project-update") state.editingProjectId = "";
     if (action === "delete-project") await handleDeleteProject(element.dataset.id);
     if (action === "regenerate-invite-code") await handleRegenerateInviteCode();
     if (action === "set-source") state.importSource = element.dataset.source;
@@ -1111,6 +1132,7 @@ async function handleSignUp(values) {
 }
 
 async function handleSignOut() {
+  state.editingProjectId = "";
   await signOut();
   state.session = null;
   state.profile = null;
@@ -1142,6 +1164,7 @@ async function handleJoinOrganization(formValues) {
 }
 
 async function handleSelectOrganization(id) {
+  state.editingProjectId = "";
   state.selectedOrganization = state.organizations.find((organization) => organization.id === id) ?? null;
   state.activeRole = state.selectedOrganization?.role ?? state.activeRole;
   state.selectedProject = null;
@@ -1223,19 +1246,20 @@ async function handleCreateProject(formValues) {
 }
 
 async function handleUpdateSelectedProject(formValues) {
-  if (!state.selectedProject) throw new Error("Select a project first.");
-  if (!canManageProject(state.selectedOrganization?.role, state.selectedProject, state.session?.user?.id)) {
+  const project = state.projects.find((item) => item.id === state.editingProjectId);
+  if (!project) throw new Error("Select a project first.");
+  if (!canManageProject(state.selectedOrganization?.role, project, state.session?.user?.id)) {
     throw new Error("You do not have permission to update this project.");
   }
   const name = formValues.projectUpdateName;
   if (!name) throw new Error("Project name is required.");
-  const updated = await updateProject(state.selectedProject.id, {
+  const updated = await updateProject(project.id, {
     name,
     description: formValues.projectUpdateDescription,
     status: formValues.projectUpdateStatus || "Active",
   });
-  state.selectedProject = updated;
-  await loadProjects();
+  state.projects = state.projects.map((item) => item.id === updated.id ? updated : item);
+  state.editingProjectId = "";
   state.notice = `${name} project updated.`;
 }
 
@@ -1255,12 +1279,14 @@ async function handleDeleteProject(id) {
 }
 
 async function handleSelectProject(id) {
+  state.editingProjectId = "";
   state.selectedProject = state.projects.find((project) => project.id === id) ?? null;
   state.activeModule = "dashboard";
   await loadRequirements();
 }
 
 function closeProject() {
+  state.editingProjectId = "";
   state.selectedProject = null;
   state.requirements = [];
   state.activeModule = "dashboard";
@@ -1423,7 +1449,9 @@ async function handleExportReport() {
 
 async function refreshAll() {
   if (state.session) {
+    const wasOnWorkspace = !state.selectedProject;
     await loadWorkspace();
+    if (wasOnWorkspace) closeProject();
     state.notice = "Workspace refreshed.";
   }
 }
