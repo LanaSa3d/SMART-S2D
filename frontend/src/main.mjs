@@ -103,6 +103,7 @@ const state = {
     validationState: "",
   },
   selectedRequirementId: "",
+  requirementView: "board",
   editingRequirementId: "",
   reportFormat: "XML",
   reportScope: "Project",
@@ -196,7 +197,7 @@ function render() {
   }
 
   root.innerHTML = `
-    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
+    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
       ${renderWorkspaceHeader()}
       <main class="main-surface">
         ${renderTopbar()}
@@ -413,8 +414,8 @@ function renderWorkspaceActions() {
 
 function renderTopbar() {
   return `
-    ${state.selectedProject && ["dashboard", "wizard"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "wizard" ? escapeHtml(state.selectedProject.name) : "Project workspace"}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
-    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
+    ${state.selectedProject && ["dashboard", "wizard", "requirements"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "dashboard" ? "Project workspace" : escapeHtml(state.selectedProject.name)}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
+    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : state.activeModule === "requirements" ? "Requirements" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
   `;
 }
 
@@ -763,7 +764,56 @@ function renderTemplateForm() {
 }
 
 function renderRequirements() {
-  return renderRequirementTable("Requirements repository", state.requirements);
+  const { requirements, requirementView } = state;
+  const selected = requirements.find(({ id }) => id === state.selectedRequirementId);
+  const views = [["board", "Status board"], ["list", "List"]];
+  return `
+    <section class="panel requirement-library" aria-labelledby="requirement-library-title">
+      <div class="pipeline-header">
+        <div>
+          <p class="eyebrow">${escapeHtml(state.selectedOrganization?.name ?? "Project workspace")}</p>
+          <h2 id="requirement-library-title">Requirements repository</h2>
+        </div>
+        <div class="button-row">
+          <span class="count-pill">${state.requirements.length} total</span>
+          <button class="primary-button" type="button" data-action="set-module" data-module="wizard">+ New requirement</button>
+        </div>
+      </div>
+      ${requirements.length
+        ? `<div class="requirement-view-switch" role="group" aria-label="Requirements view">
+            ${views.map(([id, label]) => `<button type="button" data-requirement-view="${id}" aria-pressed="${requirementView === id}">${label}</button>`).join("")}
+          </div>
+          ${selected && requirementView === "board" ? `<section class="requirement-inspector" aria-label="Selected requirement" tabindex="-1">
+            ${renderSelectedRequirement()}
+            ${requirementView === "board" ? `<div class="requirement-board-inspector-actions">
+              <button class="ghost-button" type="button" data-action="close-library-requirement" data-id="${escapeHtml(selected.id)}">Close details</button>
+              ${canEditRequirement(state.selectedOrganization?.role, selected, state.session?.user?.id) ? `<button class="tiny-button danger" type="button" data-action="delete-requirement" data-id="${escapeHtml(selected.id)}">Delete requirement</button>` : ""}
+            </div>` : ""}
+          </section>` : ""}
+          ${requirementView === "board"
+            ? `<div class="requirement-board">${[...new Set([...REQUIREMENT_STATUSES, ...requirements.map((item) => item.status)])].map((status) => {
+                const items = requirements.filter((requirement) => requirement.status === status);
+                return `<section class="requirement-lane" data-status="${status}">
+                  <h3>${escapeHtml(displayStatusName(status) || "Other")}<span class="count-pill">${items.length}</span></h3>
+                  ${items.length ? `<ul class="requirement-board-cards">${items.map(renderRequirementBoardCard).join("")}</ul>` : '<p class="requirement-lane-empty muted">No requirements</p>'}
+                </section>`;
+              }).join("")}</div>`
+            : renderRequirementTable("Requirements list", requirements, false)}`
+        : `<div class="project-empty"><strong>No requirements yet</strong><p class="muted">Create a requirement to start building this repository.</p></div>`}
+    </section>
+  `;
+}
+
+function renderRequirementBoardCard(requirement) {
+  const selected = state.selectedRequirementId === requirement.id;
+  return `<li class="requirement-board-item">
+    <button class="requirement-board-card" type="button" aria-expanded="${selected}" data-action="select-requirement" data-id="${escapeHtml(requirement.id)}">
+      <span class="requirement-code">${escapeHtml(requirement.requirement_code)}</span>
+      <strong>${escapeHtml(requirement.title)}</strong>
+      <span class="requirement-board-subject">${escapeHtml(displaySubjectName(requirement.final_subject) || "Unclassified")}</span>
+      <span class="requirement-board-priority" data-priority="${escapeHtml(requirement.priority)}">${escapeHtml(requirement.priority || "No")} priority</span>
+    </button>
+  </li>`;
 }
 
 function renderSearch() {
@@ -1023,6 +1073,15 @@ function renderReportSelect(name, label, options) {
 }
 
 function bindEvents() {
+  root.querySelectorAll("[data-requirement-view]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (state.requirementView === button.dataset.requirementView) return;
+      state.requirementView = button.dataset.requirementView;
+      render();
+      root.querySelector('[data-requirement-view][aria-pressed="true"]')?.focus();
+    });
+  });
+
   const studio = root.querySelector(".studio-flow");
   if (studio) {
     studio.addEventListener("click", (event) => {
@@ -1097,6 +1156,18 @@ function bindEvents() {
 async function handleAction(event) {
   const element = event.currentTarget;
   const action = element.dataset.action;
+
+  if (state.activeModule === "requirements" && state.requirementView === "board" && ["select-requirement", "close-library-requirement", "edit-requirement"].includes(action)) {
+    state.editingRequirementId = "";
+    state.selectedRequirementId = action === "close-library-requirement" ? "" : element.dataset.id;
+    if (action === "edit-requirement") handleEditRequirement(element.dataset.id);
+    render();
+    const row = root.querySelector(`:is(.requirement-library-item, .requirement-board-item) [data-id="${CSS.escape(element.dataset.id)}"]`)
+      ?.closest(".requirement-library-item, .requirement-board-item");
+    const reader = action !== "close-library-requirement" ? root.querySelector(".requirement-inspector") : null;
+    (reader ?? row?.querySelector(".requirement-actions button, .requirement-board-card"))?.focus();
+    return;
+  }
 
   if (action === "copy-statement") {
     const feedback = root.querySelector("[data-studio-copy-status]");
