@@ -196,7 +196,7 @@ function render() {
   }
 
   root.innerHTML = `
-    <div class="app-shell workspace-shell ${state.selectedProject ? (state.activeModule === "dashboard" ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
+    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
       ${renderWorkspaceHeader()}
       <main class="main-surface">
         ${renderTopbar()}
@@ -413,8 +413,8 @@ function renderWorkspaceActions() {
 
 function renderTopbar() {
   return `
-    ${state.selectedProject && state.activeModule === "dashboard" ? `<div class="project-context"><span>Project workspace</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
-    <header class="topbar"><h1>${escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
+    ${state.selectedProject && ["dashboard", "wizard"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "wizard" ? escapeHtml(state.selectedProject.name) : "Project workspace"}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
+    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
   `;
 }
 
@@ -663,57 +663,67 @@ function renderDashboard() {
 }
 
 function renderWizard() {
+  return `
+    <section class="panel requirement-studio studio-flow" aria-labelledby="studio-flow-title">
+      <h2 id="studio-flow-title">Write &amp; Review</h2>
+      <div class="studio-steps" role="group" aria-label="Requirement editor step">
+        <button type="button" data-studio-step="write" aria-pressed="true" aria-controls="studio-write">Write</button>
+        <button type="button" data-studio-step="review" aria-pressed="false" aria-controls="studio-review">Review</button>
+      </div>
+      <div id="studio-write" data-studio-panel="write">
+        <div class="studio-sources" role="group" aria-label="Requirement source">
+          ${SOURCE_TYPES.map((source) => `<button type="button" aria-pressed="${state.importSource === source}" data-action="set-source" data-source="${source}">${escapeHtml(displaySourceName(source))}</button>`).join("")}
+        </div>
+        ${state.importSource === "Manual" ? "" : renderImportPanel()}
+        <div class="studio-category">
+          <label class="field" for="studio-category"><span>Software requirement type</span>
+            <select id="studio-category" data-action="select-category">
+              ${Object.keys(SOFTWARE_CATEGORY_TEMPLATES).map((category) => `<option value="${escapeHtml(category)}" ${state.selectedCategory === category ? "selected" : ""}>${escapeHtml(displaySubjectName(category))}</option>`).join("")}
+            </select>
+          </label>
+          <p>${escapeHtml(SOFTWARE_CATEGORY_TEMPLATES[state.selectedCategory].intent)}</p>
+        </div>
+        ${renderTemplateForm()}
+        <div class="studio-review-actions">
+          <button class="primary-button" type="button" data-studio-step="review">Review statement →</button>
+        </div>
+      </div>
+
+      <div id="studio-review" data-studio-panel="review" hidden>
+        <h3 id="studio-review-title" tabindex="-1">Generated statement</h3>
+        <div data-studio-preview>${renderStudioPreview()}</div>
+        <div class="studio-review-actions">
+          <button class="ghost-button" type="button" data-studio-step="write">Back to writing</button>
+          <button class="secondary-button" type="button" data-action="copy-statement">Copy statement</button>
+          <button class="primary-button" type="button" data-action="save-requirement">Save requirement</button>
+        </div>
+        <p class="studio-copy-status" data-studio-copy-status role="status"></p>
+      </div>
+    </section>
+  `;
+}
+
+function renderStudioPreview(showDetails = false) {
   const statement = buildTemplateStatement(state.selectedCategory, state.templateValues);
-  const humanSummary = buildHumanSummary(state.templateValues);
   const validation = validateRequirementWriting(statement);
   const suggestion = suggestSmartCategory(statement);
 
   return `
-    <section class="wizard-grid">
-      <article class="panel">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">SMART Requirement Template</p>
-            <h2>Create or Import Requirement</h2>
-          </div>
-          <span class="count-pill">Software taxonomy</span>
-        </div>
-        <div class="source-grid">
-          ${SOURCE_TYPES.map((source) => `<button class="source-card ${state.importSource === source ? "selected" : ""}" data-action="set-source" data-source="${source}">${escapeHtml(displaySourceName(source))}</button>`).join("")}
-        </div>
-        ${state.importSource === "Manual" ? "" : renderImportPanel()}
-        <div class="taxonomy-strip">
-          ${REQUIREMENT_TAXONOMIES.map((taxonomy) => `<span class="${taxonomy.enabled ? "active" : "locked"}">${escapeHtml(taxonomy.name)}</span>`).join("")}
-        </div>
-        <div class="category-grid">
-          ${Object.entries(SOFTWARE_CATEGORY_TEMPLATES).map(
-            ([category, template]) => `
-              <button class="category-card ${state.selectedCategory === category ? "selected" : ""}" data-action="select-category" data-category="${category}">
-                <strong>${escapeHtml(displaySubjectName(category))}</strong>
-                <small>${escapeHtml(template.intent)}</small>
-              </button>
-            `,
-          ).join("")}
-        </div>
-        ${renderTemplateForm()}
-      </article>
-
-      <aside class="panel review-panel">
-        <p class="eyebrow">Review</p>
-        <h2>Generated statement</h2>
-        <div class="summary-box">${escapeHtml(humanSummary)}</div>
-        <blockquote>${escapeHtml(statement)}</blockquote>
-        <div class="suggestion-box">
-          <strong>${escapeHtml(displaySubjectName(suggestion.subject))}</strong>
-          <span>${escapeHtml(suggestion.category)} - ${Math.round(suggestion.confidence * 100)}% confidence</span>
-          <small>${escapeHtml(suggestion.reason)}</small>
-        </div>
-        <ul class="validation-list">
-          ${(validation.warnings.length ? validation.warnings : ["Requirement follows the SMART writing guidance."]).map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}
-        </ul>
-        <button class="primary-button" data-action="save-requirement">Save requirement</button>
-      </aside>
-    </section>
+    <blockquote>${escapeHtml(statement)}</blockquote>
+    <div class="studio-validation">
+      <strong>${validation.warnings.length ? "Writing feedback" : "Meets writing guidance"}</strong>
+      ${validation.warnings.length ? `<ul>${validation.warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul>` : ""}
+    </div>
+    <details class="studio-details" ${showDetails ? "open" : ""}>
+      <summary>Summary and classification</summary>
+      <p>${escapeHtml(buildHumanSummary(state.templateValues))}</p>
+      <p><strong>${escapeHtml(displaySubjectName(suggestion.subject))}</strong><br />
+      ${escapeHtml(suggestion.category)} · ${Math.round(suggestion.confidence * 100)}% confidence<br />
+      ${escapeHtml(suggestion.reason)}</p>
+      <div class="taxonomy-strip">
+        ${REQUIREMENT_TAXONOMIES.map((taxonomy) => `<span class="${taxonomy.enabled ? "active" : "locked"}">${escapeHtml(taxonomy.name)}</span>`).join("")}
+      </div>
+    </details>
   `;
 }
 
@@ -732,17 +742,22 @@ function renderImportPanel() {
 function renderTemplateForm() {
   return `
     <form class="template-form">
-      ${renderField("softwareName", "Software name")}
-      ${renderSelect("obligation", "Obligation", ["shall", "should", "must"])}
-      ${renderSelect("relationVerb", "Relation verb", ["ensure", "require", "adopt"])}
-      ${renderField("genericSubject", "Generic subject")}
       ${renderField("specificSubjectName", "Specific subject name")}
+      ${renderSelect("priority", "Priority", REQUIREMENT_PRIORITIES)}
       ${renderField("specificSubjectStatement", "Specific subject statement", true)}
       ${renderField("specificSubjectModel", "Specific subject model")}
-      ${renderSelect("priority", "Priority", REQUIREMENT_PRIORITIES)}
       ${renderSelect("status", "Status", REQUIREMENT_STATUSES, STATUS_LABELS)}
-      ${renderSelect("sourceType", "Source type", SOURCE_TYPES, SOURCE_LABELS)}
-      ${renderField("notes", "Notes", true)}
+      <details class="studio-details studio-form-details">
+        <summary>Template settings and notes</summary>
+        <div class="template-form">
+          ${renderField("softwareName", "Software name")}
+          ${renderSelect("obligation", "Obligation", ["shall", "should", "must"])}
+          ${renderSelect("relationVerb", "Relation verb", ["ensure", "require", "adopt"])}
+          ${renderField("genericSubject", "Generic subject")}
+          ${renderSelect("sourceType", "Source type", SOURCE_TYPES, SOURCE_LABELS)}
+          ${renderField("notes", "Notes", true)}
+        </div>
+      </details>
     </form>
   `;
 }
@@ -1008,6 +1023,25 @@ function renderReportSelect(name, label, options) {
 }
 
 function bindEvents() {
+  const studio = root.querySelector(".studio-flow");
+  if (studio) {
+    studio.addEventListener("click", (event) => {
+      const trigger = event.target.closest("[data-studio-step]");
+      if (!trigger) return;
+      const step = trigger.dataset.studioStep;
+      studio.querySelectorAll("[data-studio-panel]").forEach((panel) => {
+        panel.hidden = panel.dataset.studioPanel !== step;
+      });
+      studio.querySelectorAll(".studio-steps button").forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.studioStep === step));
+      });
+      if (!trigger.closest(".studio-steps")) {
+        studio.querySelector(step === "review" ? "#studio-review-title" : "#studio-category").focus();
+      }
+    });
+  }
+
+
   root.querySelectorAll('[name="company-action"]').forEach((option) => {
     option.addEventListener("change", () => { state.companyAction = option.value; });
   });
@@ -1026,7 +1060,11 @@ function bindEvents() {
         ...state.templateValues,
         [event.target.dataset.templateField]: event.target.value,
       };
-      render();
+      const preview = root.querySelector("[data-studio-preview]");
+      if (preview) {
+        preview.innerHTML = renderStudioPreview(Boolean(preview.querySelector("details[open]")));
+        root.querySelector("[data-studio-copy-status]").textContent = "";
+      }
     });
   });
 
@@ -1059,6 +1097,24 @@ function bindEvents() {
 async function handleAction(event) {
   const element = event.currentTarget;
   const action = element.dataset.action;
+
+  if (action === "copy-statement") {
+    const feedback = root.querySelector("[data-studio-copy-status]");
+    try {
+      await navigator.clipboard.writeText(buildTemplateStatement(state.selectedCategory, state.templateValues));
+      feedback.textContent = "Statement copied.";
+    } catch {
+      feedback.textContent = "Copy unavailable. Select the statement to copy it manually.";
+    }
+    return;
+  }
+
+  if (action === "select-category") {
+    handleSelectCategory(element.value);
+    render();
+    root.querySelector("#studio-category")?.focus();
+    return;
+  }
 
   if (action === "view-project-status") {
     state.filters = Object.fromEntries(Object.keys(state.filters).map((key) => [key, ""]));
@@ -1119,7 +1175,6 @@ async function handleAction(event) {
     if (action === "regenerate-invite-code") await handleRegenerateInviteCode();
     if (action === "set-source") state.importSource = element.dataset.source;
     if (action === "parse-import") handleParseImport();
-    if (action === "select-category") handleSelectCategory(element.dataset.category);
     if (action === "save-requirement") await handleSaveRequirement();
     if (action === "select-requirement") state.selectedRequirementId = element.dataset.id;
     if (action === "edit-requirement") handleEditRequirement(element.dataset.id);
