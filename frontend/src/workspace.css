@@ -715,32 +715,6 @@
 }
 
 
-.requirement-view-switch {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 16px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #101c1d;
-}
-
-.requirement-view-switch button {
-  padding: 5px 12px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  color: var(--muted);
-  background: transparent;
-  font-size: 13px;
-}
-
-.requirement-view-switch button[aria-pressed="true"] {
-  color: #103125;
-  background: #a1f4c9;
-  font-weight: 750;
-}
-
 
 .requirement-board {
   display: grid;
@@ -861,7 +835,6 @@
 }
 
 [data-theme="light"] .project-atlas .requirement-library { background: linear-gradient(140deg, #fff, #e8f5ee); border-color: var(--line); }
-[data-theme="light"] .requirement-view-switch { background: #e8f4ed; }
 [data-theme="light"] .requirement-library [data-status="Under Review"] { --requirement-status: #855d25; }
 [data-theme="light"] .requirement-library [data-status="Approved"] { --requirement-status: #166748; }
 [data-theme="light"] .requirement-library [data-status="Rejected"] { --requirement-status: #a03940; }

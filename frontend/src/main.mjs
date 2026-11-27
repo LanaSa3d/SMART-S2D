@@ -103,7 +103,6 @@ const state = {
     validationState: "",
   },
   selectedRequirementId: "",
-  requirementView: "board",
   editingRequirementId: "",
   reportFormat: "XML",
   reportScope: "Project",
@@ -764,9 +763,8 @@ function renderTemplateForm() {
 }
 
 function renderRequirements() {
-  const { requirements, requirementView } = state;
+  const { requirements } = state;
   const selected = requirements.find(({ id }) => id === state.selectedRequirementId);
-  const views = [["board", "Status board"], ["list", "List"]];
   return `
     <section class="panel requirement-library" aria-labelledby="requirement-library-title">
       <div class="pipeline-header">
@@ -780,25 +778,20 @@ function renderRequirements() {
         </div>
       </div>
       ${requirements.length
-        ? `<div class="requirement-view-switch" role="group" aria-label="Requirements view">
-            ${views.map(([id, label]) => `<button type="button" data-requirement-view="${id}" aria-pressed="${requirementView === id}">${label}</button>`).join("")}
-          </div>
-          ${selected && requirementView === "board" ? `<section class="requirement-inspector" aria-label="Selected requirement" tabindex="-1">
+        ? `${selected ? `<section class="requirement-inspector" aria-label="Selected requirement" tabindex="-1">
             ${renderSelectedRequirement()}
-            ${requirementView === "board" ? `<div class="requirement-board-inspector-actions">
+            <div class="requirement-board-inspector-actions">
               <button class="ghost-button" type="button" data-action="close-library-requirement" data-id="${escapeHtml(selected.id)}">Close details</button>
               ${canEditRequirement(state.selectedOrganization?.role, selected, state.session?.user?.id) ? `<button class="tiny-button danger" type="button" data-action="delete-requirement" data-id="${escapeHtml(selected.id)}">Delete requirement</button>` : ""}
-            </div>` : ""}
+            </div>
           </section>` : ""}
-          ${requirementView === "board"
-            ? `<div class="requirement-board">${[...new Set([...REQUIREMENT_STATUSES, ...requirements.map((item) => item.status)])].map((status) => {
+          <div class="requirement-board">${[...new Set([...REQUIREMENT_STATUSES, ...requirements.map((item) => item.status)])].map((status) => {
                 const items = requirements.filter((requirement) => requirement.status === status);
                 return `<section class="requirement-lane" data-status="${status}">
                   <h3>${escapeHtml(displayStatusName(status) || "Other")}<span class="count-pill">${items.length}</span></h3>
                   ${items.length ? `<ul class="requirement-board-cards">${items.map(renderRequirementBoardCard).join("")}</ul>` : '<p class="requirement-lane-empty muted">No requirements</p>'}
                 </section>`;
               }).join("")}</div>`
-            : renderRequirementTable("Requirements list", requirements, false)}`
         : `<div class="project-empty"><strong>No requirements yet</strong><p class="muted">Create a requirement to start building this repository.</p></div>`}
     </section>
   `;
@@ -1073,15 +1066,6 @@ function renderReportSelect(name, label, options) {
 }
 
 function bindEvents() {
-  root.querySelectorAll("[data-requirement-view]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (state.requirementView === button.dataset.requirementView) return;
-      state.requirementView = button.dataset.requirementView;
-      render();
-      root.querySelector('[data-requirement-view][aria-pressed="true"]')?.focus();
-    });
-  });
-
   const studio = root.querySelector(".studio-flow");
   if (studio) {
     studio.addEventListener("click", (event) => {
@@ -1157,7 +1141,7 @@ async function handleAction(event) {
   const element = event.currentTarget;
   const action = element.dataset.action;
 
-  if (state.activeModule === "requirements" && state.requirementView === "board" && ["select-requirement", "close-library-requirement", "edit-requirement"].includes(action)) {
+  if (state.activeModule === "requirements" && ["select-requirement", "close-library-requirement", "edit-requirement"].includes(action)) {
     state.editingRequirementId = "";
     state.selectedRequirementId = action === "close-library-requirement" ? "" : element.dataset.id;
     if (action === "edit-requirement") handleEditRequirement(element.dataset.id);
