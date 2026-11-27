@@ -417,3 +417,135 @@
 [data-theme="light"] .workspace-shell .glass-map li[aria-current]::before { background: linear-gradient(150deg, #e2faea, #a8dcbf 75%, #78cfa8); }
 [data-theme="light"] .workspace-shell .glass-map-marker { background: #e2f2e9; border-color: #7eaa96; }
 [data-theme="light"] .workspace-shell [aria-current] > .glass-map-marker { background: #166748; color: white; }
+
+.workspace-atlas.project-atlas {
+  min-height: 100svh;
+  isolation: isolate;
+  --project-background:
+    linear-gradient(120deg, #101a1cef, #101a1c3d 68%),
+    url("./emerald-dock.webp") right bottom / cover no-repeat,
+    #132120;
+}
+
+.project-atlas::before {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background: var(--project-background);
+}
+
+.project-atlas .topbar { margin-bottom: 16px; }
+.project-atlas .project-pipeline {
+  padding: clamp(14px, 2.1vw, 24px);
+  border-color: #416359;
+  background: linear-gradient(130deg, #192b2ae8, #192b2a9c);
+}
+
+.pipeline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pipeline-header h2 { margin: 0; }
+.pipeline-header .eyebrow { margin-bottom: 5px; }
+
+.pipeline-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-top: 13px;
+  color: #c7ddd3;
+}
+
+.pipeline-summary strong { color: var(--green); font-size: 30px; line-height: 1; }
+.pipeline-summary span { font-size: 13px; }
+
+.pipeline-track {
+  display: flex;
+  overflow: hidden;
+  height: 7px;
+  margin: 10px 0 14px;
+  border-radius: 99px;
+  background: #87bea438;
+}
+
+.pipeline-stage,
+.pipeline-meter { --stage: #a3bcbc; }
+.pipeline-stage[data-status="Under Review"],
+.pipeline-meter[data-status="Under Review"] { --stage: #f1d38f; }
+.pipeline-stage[data-status="Approved"],
+.pipeline-meter[data-status="Approved"] { --stage: #a1f4c9; }
+.pipeline-stage[data-status="Rejected"],
+.pipeline-meter[data-status="Rejected"] { --stage: #ffb7b3; }
+.pipeline-meter { flex-basis: 0; background: var(--stage); }
+
+.pipeline-stages {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pipeline-stage {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid #527367;
+  border-top-color: var(--stage);
+  border-radius: 9px;
+  color: #eaf8f1;
+  background: linear-gradient(155deg, #2e4c45, #172a27 80%);
+  box-shadow: inset 0 1px #d2fff32b;
+  text-align: left;
+  font-size: 13px;
+}
+
+.pipeline-stage:hover { border-color: var(--stage); }
+.pipeline-stage strong { color: var(--stage); font-size: 17px; }
+
+.project-atlas .project-subjects { margin-top: 12px; background: #182326d1; }
+.project-empty { color: var(--ink); }
+.project-empty p { margin: 4px 0 0; font-size: 13px; }
+
+.project-subject-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.project-subject-list li > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.project-subject-list meter { width: 100%; height: 8px; accent-color: var(--green); }
+
+@media (max-width: 680px) {
+  .project-atlas::before { background-position: center, 68% bottom; }
+  .pipeline-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pipeline-header .primary-button { width: auto; }
+}
+
+.project-context {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 13px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+[data-theme="light"] .project-atlas {
+  --project-background:
+    linear-gradient(115deg, #f1f8f4 22%, #f1f8f4ed 57%, #f1f8f49c),
+    url("./emerald-dock.webp") right bottom / cover no-repeat,
+    #edf5f0;
+}
+[data-theme="light"] .project-atlas .pipeline-summary { color: var(--muted); }
+[data-theme="light"] .project-atlas .pipeline-stage { color: var(--ink); background: #eff8f3; border-color: #aac8b9; border-top-color: var(--stage); }
+[data-theme="light"] .project-atlas :is(.pipeline-stage, .pipeline-meter) { --stage: #406d6b; }
+[data-theme="light"] .project-atlas :is(.pipeline-stage, .pipeline-meter)[data-status="Under Review"] { --stage: #855d25; }
+[data-theme="light"] .project-atlas :is(.pipeline-stage, .pipeline-meter)[data-status="Approved"] { --stage: #166748; }
+[data-theme="light"] .project-atlas :is(.pipeline-stage, .pipeline-meter)[data-status="Rejected"] { --stage: #a03940; }

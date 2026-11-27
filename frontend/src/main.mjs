@@ -196,7 +196,7 @@ function render() {
   }
 
   root.innerHTML = `
-    <div class="app-shell workspace-shell ${state.selectedProject ? "" : "workspace-atlas"}">
+    <div class="app-shell workspace-shell ${state.selectedProject ? (state.activeModule === "dashboard" ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
       ${renderWorkspaceHeader()}
       <main class="main-surface">
         ${renderTopbar()}
@@ -412,7 +412,10 @@ function renderWorkspaceActions() {
 }
 
 function renderTopbar() {
-  return `<header class="topbar"><h1>${escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>`;
+  return `
+    ${state.selectedProject && state.activeModule === "dashboard" ? `<div class="project-context"><span>Project workspace</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
+    <header class="topbar"><h1>${escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
+  `;
 }
 
 function renderFeedback() {
@@ -607,26 +610,54 @@ function renderProjectModule() {
 
 function renderDashboard() {
   const summary = buildDashboardSummary(mapRequirementsForDomain(state.requirements));
-  const statusCounts = summary.byStatus;
+  const stages = REQUIREMENT_STATUSES.map((status) => ({ status, count: summary.byStatus[status] ?? 0 }));
+  const subjects = Object.entries(summary.bySubject).sort(([, left], [, right]) => right - left);
+
   return `
-    <section class="panel">
-      <div class="section-heading">
+    <section class="panel project-pipeline" aria-labelledby="pipeline-title">
+      <div class="pipeline-header">
         <div>
-          <p class="eyebrow">Project dashboard</p>
-          <h2>Requirement Distribution</h2>
+          <p class="eyebrow">${escapeHtml(state.selectedOrganization?.name ?? "Project dashboard")}</p>
+          <h2 id="pipeline-title">Requirements pipeline</h2>
         </div>
-        <button class="primary-button" data-action="set-module" data-module="wizard">New requirement</button>
+        <button class="primary-button" type="button" data-action="set-module" data-module="wizard">+ New requirement</button>
       </div>
-      <div class="metric-grid">
-        <article class="metric"><span>Total</span><strong>${summary.totalRequirements}</strong></article>
-        <article class="metric"><span>Draft</span><strong>${statusCounts.Draft ?? 0}</strong></article>
-        <article class="metric"><span>Need Review</span><strong>${statusCounts["Under Review"] ?? 0}</strong></article>
-        <article class="metric"><span>Approved</span><strong>${statusCounts.Approved ?? 0}</strong></article>
-        <article class="metric"><span>Rejected</span><strong>${statusCounts.Rejected ?? 0}</strong></article>
+
+      <div class="pipeline-summary">
+        <strong>${summary.totalRequirements}</strong>
+        <span>Total requirements</span>
       </div>
-      <div class="distribution-grid">
-        ${Object.entries(summary.bySubject).map(([subject, count]) => `<div class="signal-row"><span>${escapeHtml(displaySubjectName(subject))}</span><strong>${count}</strong></div>`).join("") || `<p class="muted">No requirements yet.</p>`}
+      <div class="pipeline-track" aria-hidden="true">
+        ${stages.filter(({ count }) => count > 0).map(({ status, count }) =>
+          `<span class="pipeline-meter" data-status="${status}" style="flex-grow: ${count}"></span>`).join("")}
       </div>
+      <div class="pipeline-stages" role="group" aria-label="Find requirements by status">
+        ${stages.map(({ status, count }) => `
+          <button class="pipeline-stage" type="button" data-action="view-project-status" data-status="${status}">
+            <span>${escapeHtml(displayStatusName(status))}</span>
+            <strong>${count}</strong>
+          </button>
+        `).join("")}
+      </div>
+    </section>
+
+    <section class="panel project-subjects" aria-labelledby="project-subjects-title">
+      <h2 id="project-subjects-title">Requirements by subject</h2>
+      ${subjects.length ? `
+        <ul class="project-subject-list">
+          ${subjects.map(([subject, count]) => `
+            <li>
+              <div><span>${escapeHtml(displaySubjectName(subject))}</span><strong>${count}</strong></div>
+              <meter min="0" max="${summary.totalRequirements}" value="${count}" aria-label="${escapeHtml(displaySubjectName(subject))}"></meter>
+            </li>
+          `).join("")}
+        </ul>
+      ` : `
+        <div class="project-empty">
+          <strong>No requirements yet</strong>
+          <p class="muted">Add a requirement to see how your project is distributed by subject.</p>
+        </div>
+      `}
     </section>
   `;
 }
@@ -1028,6 +1059,15 @@ function bindEvents() {
 async function handleAction(event) {
   const element = event.currentTarget;
   const action = element.dataset.action;
+
+  if (action === "view-project-status") {
+    state.filters = Object.fromEntries(Object.keys(state.filters).map((key) => [key, ""]));
+    state.filters.status = element.dataset.status;
+    state.activeModule = "search";
+    render();
+    root.querySelector('[data-filter="status"]')?.focus();
+    return;
+  }
 
   if (
     [
