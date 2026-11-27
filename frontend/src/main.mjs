@@ -196,7 +196,7 @@ function render() {
   }
 
   root.innerHTML = `
-    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
+    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements", "taxonomy"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
       ${renderWorkspaceHeader()}
       <main class="main-surface">
         ${renderTopbar()}
@@ -413,8 +413,8 @@ function renderWorkspaceActions() {
 
 function renderTopbar() {
   return `
-    ${state.selectedProject && ["dashboard", "wizard", "requirements"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "dashboard" ? "Project workspace" : escapeHtml(state.selectedProject.name)}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
-    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : state.activeModule === "requirements" ? "Requirements" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
+    ${state.selectedProject && ["dashboard", "wizard", "requirements", "taxonomy"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "dashboard" ? "Project workspace" : escapeHtml(state.selectedProject.name)}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
+    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : state.activeModule === "taxonomy" ? "Taxonomy" : state.activeModule === "requirements" ? "Requirements" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
   `;
 }
 
@@ -968,22 +968,36 @@ function renderFilters() {
 }
 
 function renderTaxonomy() {
-  const bySubject = Object.keys(SOFTWARE_CATEGORY_TEMPLATES).map((subject) => ({
-    subject,
-    count: state.requirements.filter((requirement) => requirement.final_subject === subject).length,
+  const subjects = Object.entries(SOFTWARE_CATEGORY_TEMPLATES).map(([name, template]) => ({
+    name,
+    intent: template.intent,
+    records: state.requirements.filter((record) => record.final_subject === name),
   }));
+  const resultButton = (name, count) => `<button class="secondary-button" type="button" data-action="view-taxonomy-subject" data-subject="${escapeHtml(name)}">View requirements (${count}) →</button>`;
 
   return `
-    <section class="panel taxonomy-panel">
+    <section class="panel taxonomy-concepts" aria-labelledby="taxonomy-concepts-title">
       <p class="eyebrow">Hybrid taxonomy</p>
-      <h2>Endogenous requirements</h2>
-      <div class="taxonomy-tree">
-        <div class="tree-node root">Endogenous requirements</div>
-        <div class="tree-branch active">Software requirements</div>
-        ${bySubject.map((item) => `<div class="tree-leaf"><span>${escapeHtml(displaySubjectName(item.subject))}</span><strong>${item.count}</strong></div>`).join("")}
-        <div class="tree-branch locked">Operation requirements - future</div>
-        <div class="tree-branch locked">Development requirements - future</div>
-      </div>
+      <h2 id="taxonomy-concepts-title">Endogenous requirements</h2>
+        <div class="taxonomy-concept-heading"><h3>Software requirements</h3><span>${subjects.filter(({ records }) => records.length).length} of ${subjects.length} subjects represented</span></div>
+        <div class="taxonomy-coverage-grid">
+          ${subjects.map(({ name, intent, records }) => `
+            <article class="taxonomy-concept-card">
+              <header><h4>${escapeHtml(displaySubjectName(name))}</h4><span class="count-pill">${records.length}</span></header>
+              <p>${escapeHtml(intent)}</p>
+              <div class="pipeline-track" aria-hidden="true">${REQUIREMENT_STATUSES.map((status) => {
+                const count = records.filter((record) => record.status === status).length;
+                return count ? `<span class="pipeline-meter" data-status="${status}" style="flex-grow:${count}"></span>` : "";
+              }).join("")}</div>
+              <div class="taxonomy-status-key">${records.length ? REQUIREMENT_STATUSES.map((status) => {
+                const count = records.filter((record) => record.status === status).length;
+                return count ? `<span>${count} ${escapeHtml(displayStatusName(status))}</span>` : "";
+              }).join("") : "No requirements yet"}</div>
+              ${records.length ? `<p class="taxonomy-example-line">Example: ${escapeHtml(records[0].title)}</p>` : ""}
+              ${resultButton(name, records.length)}
+            </article>`).join("")}
+        </div>
+      <details class="studio-details taxonomy-future"><summary>Future branches</summary><ul><li>Operation requirements</li><li>Development requirements</li></ul></details>
     </section>
   `;
 }
@@ -1171,12 +1185,13 @@ async function handleAction(event) {
     return;
   }
 
-  if (action === "view-project-status") {
+  if (action === "view-project-status" || action === "view-taxonomy-subject") {
+    const filter = action === "view-project-status" ? "status" : "subject";
     state.filters = Object.fromEntries(Object.keys(state.filters).map((key) => [key, ""]));
-    state.filters.status = element.dataset.status;
+    state.filters[filter] = element.dataset[filter];
     state.activeModule = "search";
     render();
-    root.querySelector('[data-filter="status"]')?.focus();
+    root.querySelector(`[data-filter="${filter}"]`)?.focus();
     return;
   }
 

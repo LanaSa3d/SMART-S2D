@@ -841,3 +841,23 @@
 [data-theme="light"] .requirement-lane { background: #e8f4ed; }
 [data-theme="light"] .requirement-board-card { background: #fcfffd; }
 [data-theme="light"] .requirement-board-card:is(:hover, [aria-expanded="true"]) { background: #e1f1e7; }
+
+.taxonomy-concepts { padding: clamp(16px, 2.25vw, 30px); border-color: #42675b; background: linear-gradient(140deg, #192f2ce8, #152624cc); }
+.taxonomy-concept-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.taxonomy-concept-heading h3, .taxonomy-concept-card h4 { margin: 0; }
+.taxonomy-concept-heading span, .taxonomy-concept-card p, .taxonomy-status-key { color: var(--muted); font-size: 13px; }
+.taxonomy-coverage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.taxonomy-concept-card { min-width: 0; padding: 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: #122724ea; }
+.taxonomy-concept-card header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.taxonomy-concept-card p { margin: 7px 0; line-height: 1.5; }
+.taxonomy-concept-card .pipeline-track { margin-bottom: 6px; }
+.taxonomy-status-key { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.taxonomy-example-line { border-top: 1px solid var(--line); padding-top: 8px; }
+.taxonomy-concept-card button { margin-top: 9px; font-size: 12px; }
+.taxonomy-future { margin-top: 16px; }
+.taxonomy-future ul { color: var(--muted); font-size: 13px; }
+
+[data-theme="light"] .workspace-shell .taxonomy-concept-card { background: #fbfefc; color: var(--ink); }
+@media (max-width: 680px) {
+  .taxonomy-coverage-grid { grid-template-columns: minmax(0, 1fr); }
+}
