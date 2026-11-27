@@ -29,6 +29,23 @@ export async function signUpWithEmail(email, password, fullName) {
   return data;
 }
 
+export async function updateDisplayName(fullName) {
+  const result = await getSupabaseClient().auth.updateDisplayName(fullName);
+  throwIfError(result.error);
+  return result.data;
+}
+
+export async function requestContactUpdate(attributes) {
+  const result = await getSupabaseClient().auth.requestContactUpdate(attributes);
+  throwIfError(result.error);
+}
+
+export async function verifyPhoneChange(phone, token) {
+  const result = await getSupabaseClient().auth.verifyPhoneChange(phone, token);
+  throwIfError(result.error);
+  return result.data;
+}
+
 export async function signOut() {
   const client = getSupabaseClient();
   const { error } = await client.auth.signOut();

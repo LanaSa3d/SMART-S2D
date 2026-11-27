@@ -1,4 +1,4 @@
-import { hasSupabaseConfig } from "./config.mjs";
+import { getAppConfig, hasSupabaseConfig } from "./config.mjs";
 import {
   canCreateProject,
   canEditRequirement,
@@ -38,6 +38,9 @@ import {
   listRequirements,
   regenerateOrganizationInviteCode,
   signInWithEmail,
+  requestContactUpdate,
+  updateDisplayName,
+  verifyPhoneChange,
   signOut,
   signUpWithEmail,
   updateOrganization,
@@ -103,6 +106,7 @@ const state = {
     validationState: "",
   },
   selectedRequirementId: "",
+  pendingPhone: "",
   editingRequirementId: "",
   reportFormat: "XML",
   reportScope: "Requirement",
@@ -197,7 +201,7 @@ function render() {
   }
 
   root.innerHTML = `
-    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements", "taxonomy", "search", "reports"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
+    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements", "taxonomy", "search", "reports", "settings"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
       ${renderWorkspaceHeader()}
       <main class="main-surface">
         ${renderTopbar()}
@@ -414,8 +418,8 @@ function renderWorkspaceActions() {
 
 function renderTopbar() {
   return `
-    ${state.selectedProject && ["dashboard", "wizard", "requirements", "taxonomy", "reports"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "dashboard" ? "Project workspace" : escapeHtml(state.selectedProject.name)}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
-    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : state.activeModule === "reports" ? "Reports" : state.activeModule === "taxonomy" ? "Taxonomy" : state.activeModule === "requirements" ? "Requirements" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
+    ${state.selectedProject && ["dashboard", "wizard", "requirements", "taxonomy", "reports", "settings"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "dashboard" ? "Project workspace" : escapeHtml(state.selectedProject.name)}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
+    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : state.activeModule === "settings" ? "Admin/Settings" : state.activeModule === "reports" ? "Reports" : state.activeModule === "taxonomy" ? "Taxonomy" : state.activeModule === "requirements" ? "Requirements" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
   `;
 }
 
@@ -1091,12 +1095,93 @@ function renderReports() {
 }
 
 function renderSettings() {
+  const user = state.session.user;
+  const demo = getAppConfig().localMode;
+  const appearance = `<label class="field theme-setting">
+          <span>Appearance</span>
+          <select data-theme-choice>
+            <option value="dark" ${document.documentElement.dataset.theme !== "light" ? "selected" : ""}>Dark</option>
+            <option value="light" ${document.documentElement.dataset.theme === "light" ? "selected" : ""}>Light</option>
+          </select>
+        </label>`;
+  const profile = `<details class="studio-details">
+          <summary>Change display name</summary>
+          <p>This name appears on your account and in company member lists.</p>
+          <form class="stack-form account-form" data-display-name-form>
+            <label class="field"><span>Display name</span><input name="displayName" autocomplete="name" maxlength="100"
+              value="${escapeHtml(user.user_metadata?.full_name || state.profile?.full_name || "")}" required /></label>
+            <button class="secondary-button" type="submit">Save display name</button>
+          </form>
+        </details>`;
+  const email = `<details class="studio-details">
+          <summary>Change sign-in email</summary>
+          <p>Current email: ${escapeHtml(user.email || "Not set")}</p>
+          <p>Follow the confirmation links sent by Supabase. Sign in again once the change is confirmed.</p>
+          <form class="stack-form account-form" data-contact-form="email">
+            <label class="field"><span>New email</span><input name="email" type="email" autocomplete="email" required /></label>
+            <button class="secondary-button" type="submit" ${demo ? "disabled" : ""}>Request email change</button>
+          </form>
+        </details>`;
+  const phone = `<details class="studio-details" ${state.pendingPhone ? "open" : ""}>
+          <summary>Phone verification</summary>
+          <p>${user.phone_confirmed_at && user.phone ? `Verified phone: ${escapeHtml(user.phone)}` : "No verified phone yet."}</p>
+          <form class="stack-form account-form" data-contact-form="phone">
+            <label class="field"><span>Phone number with country code</span><input name="phone" type="tel" autocomplete="tel" pattern="[+][1-9][0-9]{7,14}" placeholder="+15551234567" value="${escapeHtml(state.pendingPhone)}" required /></label>
+            <button class="secondary-button" type="submit" ${demo ? "disabled" : ""}>Send verification code</button>
+          </form>
+          ${state.pendingPhone ? `<form class="stack-form account-form" data-contact-form="verify">
+            <label class="field"><span>SMS code</span><input name="token" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required /></label>
+            <button class="primary-button" type="submit">Verify phone</button>
+          </form>` : ""}
+        </details>`;
+  const workspace = `<div class="export-summary account-context">
+          <h3>Workspace context</h3>
+          <dl>
+            <div><dt>Company</dt><dd>${escapeHtml(state.selectedOrganization?.name ?? "")}</dd></div>
+            <div><dt>Project</dt><dd>${escapeHtml(state.selectedProject.name)}</dd></div>
+            <div><dt>Role</dt><dd>${escapeHtml(state.activeRole)}</dd></div>
+          </dl>
+        </div>`;
+  const help = `<section class="settings-preview-card settings-help" aria-labelledby="settings-help-title">
+      <h2 id="settings-help-title">Help &amp; support</h2>
+      <details class="studio-details"><summary>How do I join a company?</summary>
+        <p>Open Workspace, choose Join with code, and enter the six-digit code from your company administrator.</p>
+      </details>
+      <details class="studio-details"><summary>How do I create a requirement?</summary>
+        <p>Open a project and choose New requirement. Write the requirement, review the generated statement, and save it.</p>
+      </details>
+      <details class="studio-details"><summary>How do I export requirements?</summary>
+        <p>Open Reports and choose a format. Use Choose requirements to export specific records, or Search results to export your filtered list.</p>
+      </details>
+      <details class="studio-details"><summary>Why are some actions unavailable?</summary>
+        <p>Your company role controls what you can manage. Ask your company administrator if you need access.</p>
+      </details>
+      <div class="export-summary support-contact">
+        <strong>Contact us</strong>
+        <p>Need more help? Email <a href="mailto:lamakhwaja25@gmail.com">lamakhwaja25@gmail.com</a>.</p>
+      </div>
+    </section>`;
+  const name = user.user_metadata?.full_name || state.profile?.full_name || "Your account";
+  const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+  const identity = `<section class="settings-preview-card settings-identity">
+    <div class="settings-avatar" aria-hidden="true">${escapeHtml(initials)}</div>
+    <div><h3>${escapeHtml(name)}</h3><p>${escapeHtml(user.email || "No sign-in email")}</p></div>
+    <span class="count-pill">${escapeHtml(state.activeRole)}</span>
+  </section>`;
   return `
-    <section class="panel">
-      <p class="eyebrow">Admin/Settings</p>
-      <h2>Company controls</h2>
-      <div class="signal-row"><span>Company</span><strong>${escapeHtml(state.selectedOrganization?.name)}</strong></div>
-      <div class="signal-row"><span>Project</span><strong>${escapeHtml(state.selectedProject?.name)}</strong></div>
+    <section class="panel settings-preview" aria-labelledby="settings-title">
+      <div class="pipeline-header">
+        <div><p class="eyebrow">Admin/Settings</p><h2 id="settings-title">Account settings</h2></div>
+      </div>
+      ${demo ? '<p class="muted settings-demo-note">Email and SMS delivery are disabled in this local demo.</p>' : ""}
+        ${identity}
+        <div class="settings-preview-columns">
+          <div class="settings-preview-stack">
+            <section class="settings-preview-card"><h3>Profile &amp; appearance</h3>${appearance}${profile}</section>
+            <section class="settings-preview-card"><h3>Sign-in &amp; verification</h3>${email}${phone}</section>
+          </div>
+          <div class="settings-preview-stack">${workspace}${help}</div>
+        </div>
     </section>
   `;
 }
@@ -1148,6 +1233,45 @@ function renderReportSelect(name, label, options, labels = {}) {
 }
 
 function bindEvents() {
+  root.querySelector("[data-display-name-form]")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (state.loading) return;
+    const fullName = new FormData(event.currentTarget).get("displayName").trim();
+    await runWithUi(async () => {
+      if (!fullName || fullName.length > 100) throw new Error("Enter a display name between 1 and 100 characters.");
+      state.session = await updateDisplayName(fullName);
+      state.profile = await ensureProfile(state.session.user);
+      state.notice = "Display name updated.";
+    });
+  });
+
+  root.querySelectorAll("[data-contact-form]").forEach((form) => {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (state.loading || getAppConfig().localMode) return;
+      const values = new FormData(form);
+      await runWithUi(async () => {
+        const action = form.dataset.contactForm;
+        if (action === "email") {
+          const email = values.get("email");
+          if (email.toLowerCase() === state.session.user.email?.toLowerCase()) throw new Error("Enter a different email address.");
+          await requestContactUpdate({ email });
+          state.notice = "Email change requested. Check your inbox for confirmation instructions.";
+        } else if (action === "phone") {
+          const phone = values.get("phone");
+          await requestContactUpdate({ phone });
+          state.pendingPhone = phone;
+          state.notice = "Verification code requested. Enter the code sent by SMS.";
+        } else if (state.pendingPhone) {
+          state.session = await verifyPhoneChange(state.pendingPhone, values.get("token"));
+          state.pendingPhone = "";
+          state.notice = "Phone number verified.";
+        }
+      });
+    });
+  });
+
+
   root.querySelector(".report-requirement-picker")?.addEventListener("change", (event) => {
     const { exportId } = event.target.dataset;
     if (!exportId) return;
@@ -1395,6 +1519,7 @@ async function handleSignOut() {
   state.editingProjectId = "";
   await signOut();
   state.session = null;
+  state.pendingPhone = "";
   state.profile = null;
   state.organizations = [];
   state.projects = [];

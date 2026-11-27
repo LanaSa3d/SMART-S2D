@@ -54,6 +54,20 @@ function createLocalClient() {
         writeSession(session);
         return { data: { user: publicUser(user), session }, error: null };
       },
+      async updateDisplayName(fullName) {
+        const session = readSession();
+        if (!session?.user) return { data: null, error: { message: "Sign in again to change your display name." } };
+        const user_metadata = { ...session.user.user_metadata, full_name: fullName };
+        const db = readLocalDb();
+        const user = db.users.find(({ id }) => id === session.user.id);
+        if (user) {
+          user.user_metadata = user_metadata;
+          writeLocalDb(db);
+        }
+        const nextSession = { ...session, user: { ...session.user, user_metadata } };
+        writeSession(nextSession);
+        return { data: nextSession, error: null };
+      },
       async signOut() {
         clearSession();
         return { error: null };
@@ -221,6 +235,58 @@ function createSupabaseRestClient(config) {
         });
       },
 
+      async requestContactUpdate(attributes) {
+        const session = readSession();
+        if (!session?.access_token) return { data: null, error: { message: "Sign in again to update your account." } };
+        return authRequest(baseUrl, config.supabaseAnonKey, "/auth/v1/user", {
+          method: "PUT",
+          body: attributes,
+          accessToken: session.access_token,
+        });
+      },
+
+      async updateDisplayName(fullName) {
+        const session = readSession();
+        if (!session?.user || !session.access_token) {
+          return { data: null, error: { message: "Sign in again to change your display name." } };
+        }
+        const result = await authRequest(baseUrl, config.supabaseAnonKey, "/auth/v1/user", {
+          method: "PUT",
+          body: { data: { full_name: fullName } },
+          accessToken: session.access_token,
+        });
+        if (result.error) return result;
+        if (result.data?.id !== session.user.id) {
+          return { data: null, error: { message: "Could not confirm the display name change. Sign in again and check your account." } };
+        }
+        const nextSession = { ...session, user: result.data };
+        writeSession(nextSession);
+        return { data: nextSession, error: null };
+      },
+
+      async verifyPhoneChange(phone, token) {
+        const session = readSession();
+        if (!session?.access_token) return { data: null, error: { message: "Sign in again to verify your phone." } };
+        const result = await authRequest(baseUrl, config.supabaseAnonKey, "/auth/v1/verify", {
+          method: "POST",
+          body: { phone, token, type: "phone_change" },
+          accessToken: session.access_token,
+        });
+        if (result.error) return result;
+        if (result.data?.user?.id !== session.user?.id || !result.data.access_token) {
+          return { data: null, error: { message: "Could not confirm this phone change. Sign in again and check your account." } };
+        }
+        const nextSession = {
+          ...session,
+          access_token: result.data.access_token,
+          refresh_token: result.data.refresh_token,
+          expires_at: result.data.expires_in ? Math.floor(Date.now() / 1000) + result.data.expires_in : undefined,
+          user: result.data.user,
+        };
+        writeSession(nextSession);
+        return { data: nextSession, error: null };
+      },
+
       async signOut() {
         const session = readSession();
         const response = await fetch(`${baseUrl}/auth/v1/logout`, {
@@ -376,7 +442,7 @@ async function authRequest(baseUrl, anonKey, path, options) {
   const response = await fetch(`${baseUrl}${path}`, {
     method: options.method,
     headers: {
-      ...authHeaders(anonKey),
+      ...authHeaders(anonKey, options.accessToken),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(options.body),
