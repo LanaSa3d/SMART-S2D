@@ -1158,7 +1158,7 @@ function renderSettings() {
       </details>
       <div class="export-summary support-contact">
         <strong>Contact us</strong>
-        <p>Need more help? Email <a href="mailto:lamakhwaja25@gmail.com">lamakhwaja25@gmail.com</a>.</p>
+        <p><a href="mailto:202312109@yu.edu.sa">202312109@yu.edu.sa</a>, <a href="mailto:202312276@yu.edu.sa">202312276@yu.edu.sa</a>, <a href="mailto:202212576@yu.edu.sa">202212576@yu.edu.sa</a></p>
       </div>
     </section>`;
   const name = user.user_metadata?.full_name || state.profile?.full_name || "Your account";
