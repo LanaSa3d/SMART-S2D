@@ -189,7 +189,7 @@ function render() {
 
   if (!state.session) {
     root.innerHTML = renderAuth();
-    bindEvents();
+    bindAuthEvents();
     return;
   }
 
@@ -226,45 +226,143 @@ function renderMissingConfig() {
 
 function renderAuth() {
   const isSignUp = state.authMode === "signUp";
+  const actionLabel = isSignUp ? "Create account" : "Sign in";
   return `
     <main class="auth-screen">
-      <section class="auth-panel">
-        <div class="brand-lockup">
-          <div class="hex-mark">S</div>
-          <div>
-            <h1>SMART-S2D</h1>
+      <section class="auth-story" aria-label="About SMART-S2D">
+        <p>Requirements,<br /><em>connected.</em></p>
+      </section>
+      <section class="auth-panel" aria-labelledby="auth-title">
+        <div class="auth-card">
+          <h1 id="auth-title" class="auth-brand">SMART-<span>S2D</span></h1>
+          <div class="auth-tabs" role="group" aria-label="Account access">
+            <button data-auth-mode="signIn" aria-pressed="${!isSignUp}" type="button">Sign in</button>
+            <button data-auth-mode="signUp" aria-pressed="${isSignUp}" type="button">Create account</button>
           </div>
+          <form class="auth-form" data-form="auth" novalidate>
+            ${isSignUp ? renderAuthField("fullName", "Full name", "text", "name") : ""}
+            ${renderAuthField("email", "Email address", "email", "username", "name@example.com")}
+            ${renderAuthField("password", "Password", "password", isSignUp ? "new-password" : "current-password")}
+            <p class="auth-feedback" role="alert">${escapeHtml(state.error)}</p>
+            <p class="auth-status" role="status">${escapeHtml(state.notice)}</p>
+            <button class="auth-submit" type="submit"><span>${actionLabel}</span><span class="auth-arrow" aria-hidden="true"></span></button>
+          </form>
         </div>
-        <p class="muted">Sign in or create an account to manage companies, projects, and SMART/R2F requirements.</p>
-        ${renderFeedback()}
-        <div class="auth-tabs">
-          <button class="${state.authMode === "signIn" ? "active" : ""}" data-action="set-auth-mode" data-mode="signIn" type="button">Sign in</button>
-          <button class="${state.authMode === "signUp" ? "active" : ""}" data-action="set-auth-mode" data-mode="signUp" type="button">Create account</button>
-        </div>
-        <form class="auth-form" data-form="auth">
-          ${
-            isSignUp
-              ? `<label class="field">
-                  <span>Full name</span>
-                  <input data-auth-field="fullName" autocomplete="name" placeholder="Lana Saad" />
-                </label>`
-              : ""
-          }
-          <label class="field">
-            <span>Email</span>
-            <input data-auth-field="email" autocomplete="email" type="email" placeholder="name@example.com" />
-          </label>
-          <label class="field">
-            <span>Password</span>
-            <input data-auth-field="password" autocomplete="current-password" type="password" />
-          </label>
-          <div class="button-row">
-            <button class="primary-button" data-action="${isSignUp ? "sign-up" : "sign-in"}" type="button">${isSignUp ? "Create account" : "Sign in"}</button>
-          </div>
-        </form>
       </section>
     </main>
   `;
+}
+
+function renderAuthField(name, label, type, autocomplete, placeholder = "") {
+  return `
+    <div class="auth-field">
+      <label for="auth-${name}">${label}</label>
+      <div class="auth-input">
+        <input id="auth-${name}" name="${name}" type="${type}" autocomplete="${autocomplete}"
+          ${placeholder ? `placeholder="${placeholder}"` : ""}
+          aria-describedby="auth-${name}-error" required />
+        ${type === "password" ? '<button class="auth-reveal" type="button" aria-controls="auth-password">Show password</button>' : ""}
+      </div>
+      <span class="auth-field-error" id="auth-${name}-error"></span>
+    </div>
+  `;
+}
+
+function bindAuthEvents() {
+  const form = root.querySelector('[data-form="auth"]');
+  const modes = root.querySelectorAll("[data-auth-mode]");
+  const email = form.elements.email;
+  const password = form.elements.password;
+  const reveal = form.querySelector(".auth-reveal");
+
+  for (const mode of modes) {
+    mode.addEventListener("click", () => {
+      if (state.loading || state.authMode === mode.dataset.authMode) return;
+      const address = email.value;
+      state.authMode = mode.dataset.authMode;
+      state.error = "";
+      state.notice = "";
+      render();
+      root.querySelector("#auth-email").value = address;
+      root.querySelector('[data-auth-mode][aria-pressed="true"]').focus();
+    });
+  }
+
+  reveal.addEventListener("click", () => {
+    const show = password.type === "password";
+    password.type = show ? "text" : "password";
+    reveal.textContent = show ? "Hide password" : "Show password";
+  });
+
+  form.addEventListener("input", (event) => {
+    const field = event.target;
+    if (field.hasAttribute("aria-invalid")) setAuthFieldError(field, "");
+    form.querySelector(".auth-feedback").textContent = "";
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (state.loading) return;
+
+    const fullName = form.elements.fullName;
+    const values = {
+      fullName: fullName?.value.trim() ?? "",
+      email: email.value.trim(),
+      password: password.value.trim(),
+    };
+    const errors = [
+      ...(fullName ? [[fullName, values.fullName ? "" : "Enter your full name."]] : []),
+      [email, !values.email ? "Enter your email address." : email.validity.typeMismatch ? "Enter a valid email address." : ""],
+      [password, values.password ? "" : "Enter your password."],
+    ];
+    for (const [field, message] of errors) setAuthFieldError(field, message);
+    const firstError = errors.find(([, message]) => message);
+    if (firstError) {
+      firstError[0].focus();
+      return;
+    }
+
+    const submit = form.querySelector(".auth-submit");
+    const label = submit.firstElementChild;
+    const idleLabel = label.textContent;
+    const feedback = form.querySelector(".auth-feedback");
+    const status = form.querySelector(".auth-status");
+    state.loading = true;
+    state.error = "";
+    state.notice = "";
+    feedback.textContent = "";
+    status.textContent = "";
+    submit.setAttribute("aria-disabled", "true");
+    modes.forEach((mode) => { mode.disabled = true; });
+    for (const [field] of errors) field.readOnly = true;
+    label.textContent = fullName ? "Creating account…" : "Signing in…";
+    status.textContent = label.textContent;
+
+    try {
+      await (fullName ? handleSignUp(values) : handleSignIn(values));
+      password.value = "";
+    } catch (error) {
+      state.error = error.message ?? String(error);
+    } finally {
+      state.loading = false;
+      if (state.session) {
+        render();
+      } else {
+        submit.removeAttribute("aria-disabled");
+        modes.forEach((mode) => { mode.disabled = false; });
+        for (const [field] of errors) field.readOnly = false;
+        label.textContent = idleLabel;
+        feedback.textContent = state.error;
+        status.textContent = state.notice;
+      }
+    }
+  });
+}
+
+function setAuthFieldError(field, message) {
+  document.getElementById(`${field.id}-error`).textContent = message;
+  if (message) field.setAttribute("aria-invalid", "true");
+  else field.removeAttribute("aria-invalid");
 }
 
 function renderSidebar() {
@@ -911,23 +1009,6 @@ async function handleAction(event) {
   const element = event.currentTarget;
   const action = element.dataset.action;
 
-  if (action === "set-auth-mode") {
-    state.authMode = element.dataset.mode;
-    state.error = "";
-    state.notice = "";
-    render();
-    return;
-  }
-
-  if (action === "sign-in" || action === "sign-up") {
-    const authValues = getAuthValues();
-    await runWithUi(async () => {
-      if (action === "sign-in") await handleSignIn(authValues);
-      if (action === "sign-up") await handleSignUp(authValues);
-    });
-    return;
-  }
-
   if (
     [
       "create-organization",
@@ -1025,7 +1106,7 @@ async function handleSignUp(values) {
     await loadWorkspace();
     state.notice = "Account created.";
   } else {
-    state.notice = "Account created. Check Supabase email confirmation settings if sign-in is required.";
+    state.notice = "Check your email for a confirmation link, then return here to sign in.";
   }
 }
 
@@ -1393,22 +1474,10 @@ async function runWithUi(operation) {
   }
 }
 
-function getAuthValues() {
-  return {
-    fullName: getAuthValue("fullName"),
-    email: getAuthValue("email"),
-    password: getAuthValue("password"),
-  };
-}
-
 function requireAuthFields(values, fullNameRequired) {
   if (fullNameRequired && !values.fullName) throw new Error("Full name is required.");
   if (!values.email) throw new Error("Email is required.");
   if (!values.password) throw new Error("Password is required.");
-}
-
-function getAuthValue(name) {
-  return root.querySelector(`[data-auth-field="${name}"]`)?.value.trim() ?? "";
 }
 
 function getFieldValue(name) {
