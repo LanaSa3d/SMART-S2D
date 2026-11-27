@@ -952,3 +952,36 @@
 @media (max-width: 680px) {
   .search-filters .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.workspace-atlas .main-surface:has(.report-concepts) { width: min(100%, 1180px); }
+.project-atlas .report-concepts { padding: clamp(16px, 2.2vw, 28px); border-color: #416359; background: linear-gradient(130deg, #192b2aea, #192b2ab8); }
+.report-concept-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; gap: 12px; }
+.report-concept-content { display: grid; gap: 12px; min-width: 0; }
+.report-concept-card { min-width: 0; padding: 15px; border: 1px solid var(--line-strong); border-radius: 12px; background: #112724e8; }
+.report-concept-card h3 { margin: 0 0 10px; font-size: 16px; }
+.report-concept-card > p { margin: 8px 0; font-size: 13px; }
+.report-export-settings .filters { grid-template-columns: minmax(0, 1fr); }
+.report-export-settings .primary-button { width: 100%; }
+.report-brief-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.report-brief-metrics > div { display: grid; gap: 3px; padding: 9px; border: 1px solid var(--line); border-radius: 8px; }
+.report-brief-metrics strong { color: var(--green); font-size: 25px; line-height: 1; }
+.report-brief-metrics span, .report-status-key { color: var(--muted); font-size: 12px; }
+.report-status-key { display: flex; gap: 6px 14px; flex-wrap: wrap; }
+.report-subject-line { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(50px, 1fr) 2ch; align-items: center; gap: 8px; padding: 7px 0; font-size: 13px; }
+.report-subject-line meter { width: 100%; accent-color: var(--green); }
+@media (max-width: 740px) {
+  .report-concept-layout { grid-template-columns: minmax(0, 1fr); }
+}
+[data-theme="light"] .workspace-shell .report-concept-card { background: #f5fcf7; color: var(--ink); }
+
+.report-requirement-picker { min-width: 0; margin: 12px 0; padding: 0; border: 0; }
+.report-requirement-picker legend { margin-bottom: 6px; font-size: 13px; font-weight: 700; }
+.report-picker-list { display: grid; gap: 4px; max-height: 15rem; overflow: auto; }
+.report-picker-list label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 7px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+.report-picker-list label:has(input:checked) { border-color: var(--green); background: #69c99f20; }
+.report-picker-list input[type="checkbox"] { width: 16px; min-height: 16px; height: 16px; margin: 0; accent-color: var(--green); }
+.report-picker-list small, .report-picker-list strong { display: block; overflow-wrap: anywhere; }
+.report-picker-list small { color: var(--muted); font-size: 11px; }
+.report-picker-list strong { font-size: 13px; }
+
+.report-concept-layout { margin-top: 14px; }

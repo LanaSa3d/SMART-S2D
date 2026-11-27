@@ -105,7 +105,8 @@ const state = {
   selectedRequirementId: "",
   editingRequirementId: "",
   reportFormat: "XML",
-  reportScope: "Project",
+  reportScope: "Requirement",
+  reportRequirementIds: [],
   authMode: "signIn",
   companyAction: "create",
   editingProjectId: "",
@@ -196,7 +197,7 @@ function render() {
   }
 
   root.innerHTML = `
-    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements", "taxonomy", "search"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
+    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements", "taxonomy", "search", "reports"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
       ${renderWorkspaceHeader()}
       <main class="main-surface">
         ${renderTopbar()}
@@ -413,8 +414,8 @@ function renderWorkspaceActions() {
 
 function renderTopbar() {
   return `
-    ${state.selectedProject && ["dashboard", "wizard", "requirements", "taxonomy"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "dashboard" ? "Project workspace" : escapeHtml(state.selectedProject.name)}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
-    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : state.activeModule === "taxonomy" ? "Taxonomy" : state.activeModule === "requirements" ? "Requirements" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
+    ${state.selectedProject && ["dashboard", "wizard", "requirements", "taxonomy", "reports"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "dashboard" ? "Project workspace" : escapeHtml(state.selectedProject.name)}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
+    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : state.activeModule === "reports" ? "Reports" : state.activeModule === "taxonomy" ? "Taxonomy" : state.activeModule === "requirements" ? "Requirements" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
   `;
 }
 
@@ -1022,22 +1023,69 @@ function renderTaxonomy() {
   `;
 }
 
+function getReportRequirements() {
+  if (state.reportScope === "Filtered") return getFilteredRequirements();
+  if (state.reportScope === "Requirement") {
+    return state.requirements.filter(({ id }) => state.reportRequirementIds.includes(id));
+  }
+  return state.requirements;
+}
+
 function renderReports() {
-  const requirements = state.reportScope === "Filtered" ? getFilteredRequirements() : state.requirements;
+  const requirements = getReportRequirements();
+  const subjects = Object.keys(SOFTWARE_CATEGORY_TEMPLATES).map((subject) => ({
+    subject,
+    count: state.requirements.filter((item) => item.final_subject === subject).length,
+  }));
+  const statuses = REQUIREMENT_STATUSES.map((status) => ({
+    status,
+    count: state.requirements.filter((item) => item.status === status).length,
+  }));
+  const reviewItems = state.requirements.filter((item) => ["Under Review", "Rejected"].includes(item.status));
+  const approved = statuses.find(({ status }) => status === "Approved").count;
+  const controls = `<section class="report-concept-card report-export-settings" aria-label="Export settings">
+    <h3>Export settings</h3>
+    <div class="filters">
+      ${renderReportSelect("reportFormat", "Format", ["XML", "DOCX"])}
+      ${renderReportSelect("reportScope", "Scope", ["Requirement", "Project", "Filtered"], { Requirement: "Choose requirements", Project: "All project requirements", Filtered: "Search results" })}
+    </div>
+    ${state.reportScope === "Requirement" ? `<fieldset class="report-requirement-picker">
+      <legend>Requirements to export</legend>
+      ${state.requirements.length ? `<div class="report-picker-list">${state.requirements.map((item) => `<label>
+        <input type="checkbox" data-export-id="${escapeHtml(item.id)}" ${state.reportRequirementIds.includes(item.id) ? "checked" : ""} />
+        <span><small>${escapeHtml(item.requirement_code)}</small><strong>${escapeHtml(item.title)}</strong></span>
+      </label>`).join("")}</div>` : '<p class="muted">No requirements in this project yet.</p>'}
+    </fieldset>` : `<p class="muted">${state.reportScope === "Filtered" ? "Uses the active filters from Search." : "Includes all requirements in this project."}</p>`}
+    <button type="button" class="primary-button" data-action="export-report" ${requirements.length ? "" : "disabled"}>Export ${requirements.length} ${requirements.length === 1 ? "requirement" : "requirements"}</button>
+  </section>`;
   return `
-    <section class="panel">
-      <div class="section-heading">
+    <section class="panel report-concepts" aria-labelledby="report-concepts-title">
+      <div class="pipeline-header">
         <div>
-          <p class="eyebrow">Reports</p>
-          <h2>Export project requirements</h2>
+          <p class="eyebrow">${escapeHtml(state.selectedOrganization?.name ?? "Project workspace")}</p>
+          <h2 id="report-concepts-title">Project reports</h2>
         </div>
         <span class="count-pill">${requirements.length} included</span>
       </div>
-      <div class="filters">
-        ${renderReportSelect("reportFormat", "Format", ["XML", "DOCX"])}
-        ${renderReportSelect("reportScope", "Scope", ["Project", "Filtered"])}
+      <div class="report-concept-layout">
+        <div class="report-concept-content">
+
+            <section class="report-concept-card">
+              <h3>Project at a glance</h3>
+              <div class="report-brief-metrics">
+                <div><strong>${state.requirements.length}</strong><span>Total requirements</span></div>
+                <div><strong>${approved}</strong><span>Approved</span></div>
+                <div><strong>${reviewItems.length}</strong><span>Need review or rejected</span></div>
+              </div>
+              <div class="pipeline-track" aria-hidden="true">${statuses.filter(({ count }) => count).map(({ status, count }) => `<span class="pipeline-meter" data-status="${status}" style="flex-grow:${count}"></span>`).join("")}</div>
+              <div class="report-status-key">${statuses.map(({ status, count }) => `<span>${escapeHtml(displayStatusName(status))} <strong>${count}</strong></span>`).join("")}</div>
+            </section>
+            <section class="report-concept-card"><h3>Subject coverage</h3>
+              ${subjects.map(({ subject, count }) => `<div class="report-subject-line"><span>${escapeHtml(displaySubjectName(subject))}</span><meter min="0" max="${Math.max(1, state.requirements.length)}" value="${count}" aria-label="${escapeHtml(displaySubjectName(subject))}"></meter><strong>${count}</strong></div>`).join("")}
+            </section>
+        </div>
+        ${controls}
       </div>
-      <button class="primary-button" data-action="export-report">Export</button>
     </section>
   `;
 }
@@ -1087,19 +1135,29 @@ function renderFilterSelect(name, label, options, labels = {}) {
   `;
 }
 
-function renderReportSelect(name, label, options) {
+function renderReportSelect(name, label, options, labels = {}) {
   const value = state[name];
   return `
     <label class="field">
       <span>${label}</span>
       <select data-report-field="${name}">
-        ${options.map((option) => `<option value="${escapeHtml(option)}" ${value === option ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}
+        ${options.map((option) => `<option value="${escapeHtml(option)}" ${value === option ? "selected" : ""}>${escapeHtml(labels[option] ?? option)}</option>`).join("")}
       </select>
     </label>
   `;
 }
 
 function bindEvents() {
+  root.querySelector(".report-requirement-picker")?.addEventListener("change", (event) => {
+    const { exportId } = event.target.dataset;
+    if (!exportId) return;
+    state.reportRequirementIds = event.target.checked
+      ? [...state.reportRequirementIds, exportId]
+      : state.reportRequirementIds.filter((id) => id !== exportId);
+    render();
+    root.querySelector(`[data-export-id="${CSS.escape(exportId)}"]`)?.focus({ preventScroll: true });
+  });
+
   const studio = root.querySelector(".studio-flow");
   if (studio) {
     studio.addEventListener("click", (event) => {
@@ -1623,7 +1681,8 @@ async function handleDeleteRequirement(id) {
 }
 
 async function handleExportReport() {
-  const requirements = state.reportScope === "Filtered" ? getFilteredRequirements() : state.requirements;
+  const requirements = getReportRequirements();
+  if (!requirements.length) return;
   const payload = {
     organization: state.selectedOrganization,
     project: state.selectedProject,
@@ -1644,7 +1703,7 @@ async function handleExportReport() {
     name: `${state.reportScope} ${state.reportFormat} export`,
     report_type: state.reportScope,
     export_format: state.reportFormat,
-    filters: state.filters,
+    filters: state.reportScope === "Requirement" ? { requirementIds: requirements.map(({ id }) => id) } : state.filters,
   });
   state.notice = `${state.reportFormat} report generated.`;
 }
