@@ -196,7 +196,7 @@ function render() {
   }
 
   root.innerHTML = `
-    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements", "taxonomy"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
+    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements", "taxonomy", "search"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
       ${renderWorkspaceHeader()}
       <main class="main-surface">
         ${renderTopbar()}
@@ -810,66 +810,87 @@ function renderRequirementBoardCard(requirement) {
 }
 
 function renderSearch() {
-  const filtered = getFilteredRequirements();
+  const results = getFilteredRequirements();
+  const labels = {
+    keyword: "Keyword", subject: "Subject", priority: "Priority", status: "Status",
+    category: "Category", sourceType: "Source", validationState: "Validation",
+  };
+  const activeFilters = Object.entries(state.filters).filter(([, value]) => value);
+
+  const filters = `<details class="studio-details search-filters" ${state.searchFiltersOpen ? "open" : ""}>
+        <summary>Filters${activeFilters.some(([key]) => key !== "keyword") ? ` · ${activeFilters.filter(([key]) => key !== "keyword").length} active` : ""}</summary>
+        ${renderFilters()}
+      </details>`;
+
   return `
-    <section class="panel">
-      <div class="section-heading">
+    <section class="panel requirement-library search-atlas" aria-labelledby="search-atlas-title">
+      <div class="pipeline-header">
         <div>
-          <p class="eyebrow">Multicriteria retrieval</p>
-          <h2>Search requirements</h2>
+          <p class="eyebrow">${escapeHtml(state.selectedOrganization?.name ?? "Project workspace")}</p>
+          <h2 id="search-atlas-title">Search requirements</h2>
         </div>
-        <span class="count-pill">${filtered.length} result(s)</span>
+        <span class="count-pill">${results.length} of ${state.requirements.length} requirements</span>
       </div>
-      ${renderFilters()}
-      ${renderRequirementTable("Search results", filtered, false)}
+
+      <label class="field search-keyword">
+        <span>Keyword</span>
+        <input type="search" data-filter="keyword" placeholder="Search titles and statements" value="${escapeHtml(state.filters.keyword)}" />
+      </label>
+
+      <div class="search-layout">
+        ${filters}
+        <div class="search-results">
+      ${activeFilters.length ? `
+        <div class="search-chips" role="group" aria-label="Active filters">
+          ${activeFilters.map(([key, value]) => {
+            const display = key === "subject" ? displaySubjectName(value) : key === "status" ? displayStatusName(value) : key === "sourceType" ? displaySourceName(value) : value;
+            return `<button type="button" class="tiny-button" data-action="remove-search-filter" data-filter-key="${key}" aria-label="Remove ${escapeHtml(labels[key])} filter">${escapeHtml(labels[key])}: ${escapeHtml(display)} <span aria-hidden="true">×</span></button>`;
+          }).join("")}
+          <button type="button" class="ghost-button" data-action="clear-search-filters">Clear all</button>
+        </div>
+      ` : ""}
+
+          ${renderSearchResults(results)}
+        </div>
+      </div>
     </section>
   `;
 }
 
-function renderRequirementTable(title, requirements, wrap = true) {
-  const content = `
-    <div class="table-header"><h2>${escapeHtml(title)}</h2><span>${requirements.length} item(s)</span></div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Code</th>
-            <th>Title</th>
-            <th>Subject</th>
-            <th>Category</th>
-            <th>Priority</th>
-            <th>Status</th>
-            <th>Validation</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          ${requirements.map(renderRequirementRow).join("") || `<tr><td colspan="8">No requirements yet.</td></tr>`}
-        </tbody>
-      </table>
-    </div>
-    ${renderSelectedRequirement()}
-  `;
-  return wrap ? `<section class="panel">${content}</section>` : content;
+function renderSearchResults(results) {
+  if (!results.length) {
+    return `<div class="project-empty"><strong>${state.requirements.length ? "No matching requirements" : "No requirements yet"}</strong>
+      <p class="muted">${state.requirements.length ? "Try a different keyword or remove a filter." : "Saved requirements will appear here."}</p></div>`;
+  }
+
+  return `<ul class="requirement-library-list">${results.map(renderSearchResult).join("")}</ul>`;
 }
 
-function renderRequirementRow(requirement) {
+function renderSearchResult(requirement) {
+  const selected = state.selectedRequirementId === requirement.id;
   const canEdit = canEditRequirement(state.selectedOrganization?.role, requirement, state.session?.user?.id);
+  const id = escapeHtml(requirement.id);
   return `
-    <tr>
-      <td>${escapeHtml(requirement.requirement_code)}</td>
-      <td>${escapeHtml(requirement.title)}</td>
-      <td>${escapeHtml(displaySubjectName(requirement.final_subject))}</td>
-      <td>${escapeHtml(requirement.final_category)}</td>
-      <td>${escapeHtml(requirement.priority)}</td>
-      <td><span class="status-badge">${escapeHtml(displayStatusName(requirement.status))}</span></td>
-      <td>${escapeHtml(requirement.validation_state)}</td>
-      <td>
-        <button class="tiny-button" data-action="select-requirement" data-id="${requirement.id}">View</button>
-        ${canEdit ? `<button class="tiny-button" data-action="edit-requirement" data-id="${requirement.id}">Edit</button>` : ""}
-        ${canEdit ? `<button class="tiny-button danger" data-action="delete-requirement" data-id="${requirement.id}">Delete</button>` : ""}
-      </td>
-    </tr>
+    <li class="requirement-library-item ${selected ? "is-open" : ""}">
+      <div class="requirement-library-row">
+        <div class="requirement-identity">
+          <span class="requirement-code">${escapeHtml(requirement.requirement_code)}</span>
+          <h3>${escapeHtml(requirement.title)}</h3>
+          <p>${escapeHtml(displaySubjectName(requirement.final_subject))} · ${escapeHtml(requirement.final_category)}</p>
+        </div>
+        <div class="requirement-tags" aria-label="Requirement status and priority">
+          <span class="status-badge" data-status="${escapeHtml(requirement.status)}">${escapeHtml(displayStatusName(requirement.status))}</span>
+          <span>${escapeHtml(requirement.priority)} priority</span>
+          <span>Validation: ${escapeHtml(requirement.validation_state)}</span>
+        </div>
+        <div class="button-row requirement-actions">
+          <button class="tiny-button" type="button" aria-expanded="${selected}" data-action="${selected ? "close-library-requirement" : "select-requirement"}" data-id="${id}">${selected ? "Close" : "View"}</button>
+          ${canEdit ? `<button class="tiny-button" type="button" data-action="edit-requirement" data-id="${id}">Edit</button>
+            <button class="tiny-button danger" type="button" data-action="delete-requirement" data-id="${id}">Delete</button>` : ""}
+        </div>
+      </div>
+      ${selected ? renderSelectedRequirement() : ""}
+    </li>
   `;
 }
 
@@ -957,7 +978,6 @@ function renderRequirementEditSelect(name, label, value, options, labels = {}) {
 function renderFilters() {
   return `
     <div class="filters">
-      <label class="field"><span>Keyword</span><input data-filter="keyword" value="${escapeHtml(state.filters.keyword)}" /></label>
       ${renderFilterSelect("subject", "Subject", ["", ...Object.keys(SOFTWARE_CATEGORY_TEMPLATES)], SUBJECT_LABELS)}
       ${renderFilterSelect("priority", "Priority", ["", ...REQUIREMENT_PRIORITIES])}
       ${renderFilterSelect("status", "Status", ["", ...REQUIREMENT_STATUSES], STATUS_LABELS)}
@@ -1127,8 +1147,14 @@ function bindEvents() {
 
   root.querySelectorAll("[data-filter]").forEach((element) => {
     element.addEventListener("input", (event) => {
-      state.filters = { ...state.filters, [event.target.dataset.filter]: event.target.value };
+      const { filter } = element.dataset;
+      const cursor = filter === "keyword" ? [element.selectionStart, element.selectionEnd] : null;
+      state.filters[filter] = event.target.value;
+      state.searchFiltersOpen = Boolean(root.querySelector(".search-filters")?.open);
       render();
+      const replacement = root.querySelector(`[data-filter="${filter}"]`);
+      replacement?.focus({ preventScroll: true });
+      if (cursor && replacement) replacement.setSelectionRange(...cursor);
     });
   });
 
@@ -1155,7 +1181,8 @@ async function handleAction(event) {
   const element = event.currentTarget;
   const action = element.dataset.action;
 
-  if (state.activeModule === "requirements" && ["select-requirement", "close-library-requirement", "edit-requirement"].includes(action)) {
+  if (["requirements", "search"].includes(state.activeModule) && ["select-requirement", "close-library-requirement", "edit-requirement"].includes(action)) {
+    if (state.activeModule === "search") state.searchFiltersOpen = Boolean(root.querySelector(".search-filters")?.open);
     state.editingRequirementId = "";
     state.selectedRequirementId = action === "close-library-requirement" ? "" : element.dataset.id;
     if (action === "edit-requirement") handleEditRequirement(element.dataset.id);
@@ -1185,10 +1212,20 @@ async function handleAction(event) {
     return;
   }
 
+  if (action === "remove-search-filter" || action === "clear-search-filters") {
+    state.searchFiltersOpen = Boolean(root.querySelector(".search-filters")?.open);
+    const keys = action === "clear-search-filters" ? Object.keys(state.filters) : [element.dataset.filterKey];
+    for (const key of keys) state.filters[key] = "";
+    render();
+    root.querySelector('[data-filter="keyword"]')?.focus({ preventScroll: true });
+    return;
+  }
+
   if (action === "view-project-status" || action === "view-taxonomy-subject") {
     const filter = action === "view-project-status" ? "status" : "subject";
     state.filters = Object.fromEntries(Object.keys(state.filters).map((key) => [key, ""]));
     state.filters[filter] = element.dataset[filter];
+    state.searchFiltersOpen = true;
     state.activeModule = "search";
     render();
     root.querySelector(`[data-filter="${filter}"]`)?.focus();

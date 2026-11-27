@@ -861,3 +861,94 @@
 @media (max-width: 680px) {
   .taxonomy-coverage-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.requirement-library-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.requirement-library-item {
+  min-width: 0;
+  border: 1px solid #3d5e52;
+  border-inline-start: 2px solid #6da491;
+  border-radius: 10px;
+  background: #142422e8;
+}
+
+.requirement-library-item.is-open { border-inline-start-color: #a1f4c9; }
+
+.requirement-library-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px 15px;
+  padding: 10px 12px;
+}
+
+.requirement-identity { min-width: 0; overflow-wrap: anywhere; }
+.requirement-identity h3 { margin: 1px 0 2px; font-size: 15px; }
+.requirement-identity p { margin: 0; color: var(--muted); font-size: 12px; }
+.requirement-code { color: var(--green); font: 700 11px ui-monospace, monospace; }
+
+.requirement-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  color: #c2d4cc;
+  font-size: 11px;
+}
+
+.requirement-actions { gap: 5px; }
+.requirement-library .detail-panel { margin: 0 9px 9px; background: #101c1d; }
+.requirement-library .detail-panel h2 { overflow-wrap: anywhere; }
+.requirement-library .detail-panel blockquote { overflow-wrap: anywhere; }
+.requirement-library .project-empty { margin-top: 12px; }
+
+@media (max-width: 900px) {
+  .requirement-library-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .requirement-identity { grid-column: 1 / -1; }
+}
+
+@media (max-width: 550px) {
+  .requirement-library-row { grid-template-columns: minmax(0, 1fr); }
+  .requirement-library .detail-panel .button-row > * { width: 100%; }
+}
+
+.search-keyword { margin: 13px 0 8px; }
+.search-atlas .search-keyword input { width: min(100%, 620px); }
+.search-filters { margin-top: 8px; }
+.search-filters .filters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-bottom: 8px;
+  gap: 8px;
+}
+
+.search-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.search-chips button {
+  width: auto;
+  max-width: 100%;
+  padding: 5px 9px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.search-chips .tiny-button { background: #25473c; color: #d1f2e2; }
+.search-atlas .status-badge[data-status] { color: var(--requirement-status, var(--muted)); }
+[data-theme="light"] .search-atlas .requirement-library-item { background: #f5fcf7; border-color: var(--line); }
+[data-theme="light"] .search-atlas .requirement-tags { color: var(--muted); }
+[data-theme="light"] .search-atlas .search-chips .tiny-button { background: #c7e9d6; color: #153f30; }
+
+@media (max-width: 680px) {
+  .search-filters .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
