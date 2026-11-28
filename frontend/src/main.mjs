@@ -37,6 +37,9 @@ import {
   listProjects,
   listRequirements,
   regenerateOrganizationInviteCode,
+  resetPassword,
+  sendPasswordReset,
+  validatePasswordReset,
   signInWithEmail,
   requestContactUpdate,
   updateDisplayName,
@@ -112,6 +115,7 @@ const state = {
   reportScope: "Requirement",
   reportRequirementIds: [],
   authMode: "signIn",
+  recoveryAccessToken: "",
   companyAction: "create",
   editingProjectId: "",
   notice: "",
@@ -132,6 +136,7 @@ async function init() {
   render();
 
   try {
+    if (await initializePasswordRecovery()) return;
     state.session = await getSession();
     if (state.session?.user) {
       state.profile = await ensureProfile(state.session.user);
@@ -144,6 +149,32 @@ async function init() {
     state.loading = false;
     render();
   }
+}
+
+async function initializePasswordRecovery() {
+  const url = new URL(location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const isRecovery = fragment.get("type") === "recovery";
+  const expired = fragment.get("error_code") === "otp_expired" || url.searchParams.get("error_code") === "otp_expired";
+  if (!isRecovery && !expired) return false;
+
+  url.hash = "";
+  for (const key of ["error", "error_code", "error_description"]) url.searchParams.delete(key);
+  history.replaceState(history.state, "", url);
+  const token = fragment.get("access_token");
+  if (isRecovery && token && !expired) {
+    try {
+      await validatePasswordReset(token);
+      state.recoveryAccessToken = token;
+      state.authMode = "resetPassword";
+      return true;
+    } catch {
+      // A rejected recovery token must not become a workspace session.
+    }
+  }
+  state.authMode = "forgotPassword";
+  state.error = "This email link is invalid or expired. Request a new reset link.";
+  return true;
 }
 
 async function loadWorkspace() {
@@ -242,6 +273,7 @@ function renderAuth() {
       <section class="auth-panel" aria-labelledby="auth-title">
         <div class="auth-card">
           <h1 id="auth-title" class="auth-brand">SMART-<span>S2D</span></h1>
+          ${["forgotPassword", "resetPassword"].includes(state.authMode) ? renderPasswordRecovery() : `
           <div class="auth-tabs" role="group" aria-label="Account access">
             <button data-auth-mode="signIn" aria-pressed="${!isSignUp}" type="button">Sign in</button>
             <button data-auth-mode="signUp" aria-pressed="${isSignUp}" type="button">Create account</button>
@@ -250,10 +282,11 @@ function renderAuth() {
             ${isSignUp ? renderAuthField("fullName", "Full name", "text", "name") : ""}
             ${renderAuthField("email", "Email address", "email", "username", "name@example.com")}
             ${renderAuthField("password", "Password", "password", isSignUp ? "new-password" : "current-password")}
+            ${isSignUp ? "" : '<button class="auth-text-button" type="button" data-forgot-password>Forgot password?</button>'}
             <p class="auth-feedback" role="alert">${escapeHtml(state.error)}</p>
             <p class="auth-status" role="status">${escapeHtml(state.notice)}</p>
             <button class="auth-submit" type="submit"><span>${actionLabel}</span><span class="auth-arrow" aria-hidden="true"></span></button>
-          </form>
+          </form>`}
         </div>
       </section>
     </main>
@@ -268,19 +301,119 @@ function renderAuthField(name, label, type, autocomplete, placeholder = "") {
         <input id="auth-${name}" name="${name}" type="${type}" autocomplete="${autocomplete}"
           ${placeholder ? `placeholder="${placeholder}"` : ""}
           aria-describedby="auth-${name}-error" required />
-        ${type === "password" ? '<button class="auth-reveal" type="button" aria-controls="auth-password">Show password</button>' : ""}
+        ${type === "password" ? `<button class="auth-reveal" type="button" aria-controls="auth-${name}">Show password</button>` : ""}
       </div>
       <span class="auth-field-error" id="auth-${name}-error"></span>
     </div>
   `;
 }
 
+function renderPasswordRecovery() {
+  const changing = state.authMode === "resetPassword";
+  return `
+    <h2 class="auth-recovery-title">${changing ? "Choose a new password" : "Reset your password"}</h2>
+    <p class="auth-recovery-description">${changing ? "Enter and confirm your new password." : "Enter your email address and we’ll send you a reset link."}</p>
+    <form class="auth-form" data-form="password-recovery">
+      ${changing ? renderAuthField("password", "New password", "password", "new-password") +
+        renderAuthField("confirmPassword", "Confirm new password", "password", "new-password")
+        : renderAuthField("email", "Email address", "email", "email", "name@example.com")}
+      <p class="auth-feedback" role="alert">${escapeHtml(state.error)}</p>
+      <p class="auth-status" role="status">${escapeHtml(state.notice)}</p>
+      <button class="auth-submit" type="submit"><span>${changing ? "Update password" : "Send reset link"}</span><span class="auth-arrow" aria-hidden="true"></span></button>
+      <button class="auth-text-button" type="button" data-back-to-sign-in>Back to sign in</button>
+    </form>`;
+}
+
+function bindPasswordVisibility(form) {
+  for (const button of form.querySelectorAll(".auth-reveal")) {
+    button.addEventListener("click", () => {
+      const field = document.getElementById(button.getAttribute("aria-controls"));
+      const show = field.type === "password";
+      field.type = show ? "text" : "password";
+      button.textContent = show ? "Hide password" : "Show password";
+    });
+  }
+}
+
+function showAuthMode(mode, email = "", notice = "") {
+  state.authMode = mode;
+  state.error = "";
+  state.notice = notice;
+  render();
+  const field = root.querySelector("#auth-email");
+  if (field) {
+    field.value = email;
+    field.focus();
+  }
+}
+
+function bindPasswordRecovery(form) {
+  bindPasswordVisibility(form);
+  form.querySelector("[data-back-to-sign-in]").addEventListener("click", () => {
+    if (state.loading) return;
+    state.recoveryAccessToken = "";
+    showAuthMode("signIn", form.elements.email?.value ?? "");
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (state.loading) return;
+    const { email, password, confirmPassword } = form.elements;
+    const feedback = form.querySelector(".auth-feedback");
+    const status = form.querySelector(".auth-status");
+    const submit = form.querySelector(".auth-submit");
+    for (const field of [password, confirmPassword].filter(Boolean)) setAuthFieldError(field, "");
+    feedback.textContent = "";
+    status.textContent = "";
+    if (password) {
+      const invalid = password.value.length < 6 || password.value !== password.value.trim();
+      const mismatch = password.value !== confirmPassword.value;
+      if (invalid || mismatch) {
+        const field = invalid ? password : confirmPassword;
+        setAuthFieldError(field, invalid ? "Use at least 6 characters with no spaces at the beginning or end." : "The passwords don’t match.");
+        field.focus();
+        return;
+      }
+    }
+
+    state.loading = true;
+    submit.setAttribute("aria-disabled", "true");
+    for (const field of [email, password, confirmPassword].filter(Boolean)) field.readOnly = true;
+    status.textContent = password ? "Updating password…" : "Requesting reset link…";
+    try {
+      if (password) {
+        await resetPassword(state.recoveryAccessToken, password.value);
+        state.recoveryAccessToken = "";
+        showAuthMode("signIn", "", "Password updated. Sign in with your new password.");
+      } else {
+        await sendPasswordReset(email.value.trim(), new URL("/", location.origin).href);
+        status.textContent = "If an account exists for this email, you’ll receive a reset link shortly.";
+      }
+    } catch (error) {
+      status.textContent = "";
+      feedback.textContent = password ? error.message : "Could not send a reset link right now. Please try again later.";
+    } finally {
+      state.loading = false;
+      submit.removeAttribute("aria-disabled");
+      for (const field of [email, password, confirmPassword].filter(Boolean)) field.readOnly = false;
+    }
+  });
+}
+
 function bindAuthEvents() {
+  const recoveryForm = root.querySelector('[data-form="password-recovery"]');
+  if (recoveryForm) {
+    bindPasswordRecovery(recoveryForm);
+    return;
+  }
   const form = root.querySelector('[data-form="auth"]');
   const modes = root.querySelectorAll("[data-auth-mode]");
   const email = form.elements.email;
   const password = form.elements.password;
-  const reveal = form.querySelector(".auth-reveal");
+  bindPasswordVisibility(form);
+  form.querySelector("[data-forgot-password]")?.addEventListener("click", () => {
+    if (!state.loading) showAuthMode("forgotPassword", email.value);
+  });
 
   for (const mode of modes) {
     mode.addEventListener("click", () => {
@@ -294,12 +427,6 @@ function bindAuthEvents() {
       root.querySelector('[data-auth-mode][aria-pressed="true"]').focus();
     });
   }
-
-  reveal.addEventListener("click", () => {
-    const show = password.type === "password";
-    password.type = show ? "text" : "password";
-    reveal.textContent = show ? "Hide password" : "Show password";
-  });
 
   form.addEventListener("input", (event) => {
     const field = event.target;

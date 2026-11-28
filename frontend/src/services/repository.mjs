@@ -1,6 +1,23 @@
 import { getSupabaseClient } from "./supabaseClient.mjs";
 import { generateInviteCode, normalizeInviteCode } from "../domain/accessModel.mjs";
 
+export async function sendPasswordReset(email, redirectTo) {
+  if (!getSupabaseClient().auth.sendPasswordReset) throw new Error("Email delivery is unavailable in local mode.");
+  const { error } = await getSupabaseClient().auth.sendPasswordReset(email, redirectTo);
+  throwIfError(error);
+}
+
+export async function validatePasswordReset(accessToken) {
+  const { data, error } = await getSupabaseClient().auth.getRecoveryUser(accessToken);
+  throwIfError(error);
+  if (!data?.id) throw new Error("Invalid recovery session.");
+}
+
+export async function resetPassword(accessToken, password) {
+  const { error } = await getSupabaseClient().auth.resetPassword(accessToken, password);
+  throwIfError(error);
+}
+
 export async function getSession() {
   const client = getSupabaseClient();
   const { data, error } = await client.auth.getSession();

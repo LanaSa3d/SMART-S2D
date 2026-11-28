@@ -211,6 +211,30 @@ function createSupabaseRestClient(config) {
 
   return {
     auth: {
+      async sendPasswordReset(email, redirectTo) {
+        const params = new URLSearchParams({ redirect_to: redirectTo });
+        const response = await fetch(`${baseUrl}/auth/v1/recover?${params}`, {
+          method: "POST",
+          headers: { ...authHeaders(config.supabaseAnonKey), "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        return { error: response.ok ? null : { message: "Could not send a reset link right now. Please try again later." } };
+      },
+
+      async getRecoveryUser(accessToken) {
+        return authRequest(baseUrl, config.supabaseAnonKey, "/auth/v1/user", {
+          method: "GET", accessToken,
+        });
+      },
+
+      async resetPassword(accessToken, password) {
+        const result = await authRequest(baseUrl, config.supabaseAnonKey, "/auth/v1/user", {
+          method: "PUT", accessToken, body: { password },
+        });
+        if (!result.error) clearSession();
+        return result;
+      },
+
       async getSession() {
         return { data: { session: readSession() }, error: null };
       },

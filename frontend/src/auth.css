@@ -302,3 +302,17 @@
   .auth-screen button, .auth-screen input { transition: none; }
   .auth-submit[aria-disabled] .auth-arrow { animation: none; }
 }
+
+.auth-screen .auth-text-button {
+  justify-self: start;
+  min-height: 36px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--auth-accent);
+  font-size: 13px;
+  font-weight: 650;
+}
+.auth-screen .auth-text-button:hover { text-decoration: underline; }
+.auth-recovery-title { margin: 0; color: var(--auth-ink); }
+.auth-recovery-description { margin: 8px 0 0; color: var(--auth-muted); font-size: 14px; line-height: 1.5; }
