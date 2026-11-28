@@ -1013,6 +1013,35 @@
 .settings-identity p { color: var(--muted); font-size: 13px; }
 .settings-identity .count-pill { margin-inline-start: auto; }
 .settings-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; background: #a1f4c9; color: #10271d; font-weight: 800; }
+
+[data-theme="light"] .workspace-shell :is(.studio-details, .requirement-library .detail-panel, .requirement-library .detail-panel blockquote) {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+[data-theme="light"] .workspace-shell .studio-details summary { color: var(--ink); }
+
+[data-theme="light"] .workspace-shell :is(.settings-preview-card, .settings-preview .account-context) {
+  background: #f5fcf7;
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+[data-theme="light"] .workspace-shell .notice {
+  background: #e3f3e9;
+  border-color: #9bc3aa;
+  color: #195339;
+}
+
+[data-theme="light"] .workspace-shell .error-box {
+  background: #fff1ee;
+  border-color: #d8a2a0;
+  color: #8b2930;
+}
+
+[data-theme="light"] .workspace-shell :focus-visible { outline-color: var(--green); }
+
 @media (max-width: 740px) {
   .settings-preview-columns { grid-template-columns: minmax(0, 1fr); }
 }
