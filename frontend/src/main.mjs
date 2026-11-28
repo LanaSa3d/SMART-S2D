@@ -1298,7 +1298,7 @@ function renderSettings() {
   return `
     <section class="panel settings-preview" aria-labelledby="settings-title">
       <div class="pipeline-header">
-        <div><p class="eyebrow">Admin/Settings</p><h2 id="settings-title">Account settings</h2></div>
+        <h2 id="settings-title">Account settings</h2>
       </div>
       ${demo ? '<p class="muted settings-demo-note">Email and SMS delivery are disabled in this local demo.</p>' : ""}
         ${identity}
