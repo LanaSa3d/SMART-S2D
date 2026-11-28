@@ -82,10 +82,14 @@ export async function ensureProfile(user, fullName = "") {
 }
 
 export async function listOrganizations() {
+  const session = await getSession();
+  if (!session?.user?.id) return [];
+
   const client = getSupabaseClient();
   const { data, error } = await client
     .from("organization_members")
     .select("role, organizations(*)")
+    .eq("user_id", session.user.id)
     .order("created_at", { ascending: true });
   throwIfError(error);
 
