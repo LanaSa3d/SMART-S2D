@@ -53,6 +53,12 @@ import {
 
 const root = document.getElementById("root");
 
+const WORKSPACE_TOUR = [
+  { title: "Set up your company", text: "Create a company or join one with a six-digit invite code.", target: ".workspace-companies" },
+  { title: "Open a project", text: "In Projects, create a project or click Open on one you already have.", target: ".workspace-projects" },
+  { title: "Find and write requirements", text: "With a project open, use Requirements to see the Status board or SMART Requirement Template to write a new requirement.", target: '[data-module="requirements"]' },
+];
+
 const MODULES = [
   ["dashboard", "Dashboard"],
   ["wizard", "SMART Requirement Template"],
@@ -117,6 +123,7 @@ const state = {
   authMode: "signIn",
   recoveryAccessToken: "",
   companyAction: "create",
+  workspaceTourStep: null,
   editingProjectId: "",
   notice: "",
   error: "",
@@ -239,6 +246,7 @@ function render() {
         ${renderFeedback()}
         ${state.selectedProject ? renderProjectModule() : renderWorkspaceDashboard()}
       </main>
+      ${renderWorkspaceTour()}
     </div>
   `;
   bindEvents();
@@ -503,13 +511,13 @@ function renderWorkspaceHeader() {
   const projectOpen = Boolean(state.selectedProject);
   return `
     <header class="workspace-header">
-      <div class="brand-row">
-        <div class="hex-mark small">S</div>
-        <div>
+      <button class="brand-row workspace-tour-trigger" type="button" data-action="start-workspace-tour" aria-label="SMART-S2D Workspace tour" aria-expanded="${state.workspaceTourStep !== null}" title="Start the Workspace tour">
+        <span class="hex-mark small" aria-hidden="true">S</span>
+        <span class="workspace-tour-brand-text">
           <strong>SMART-S2D</strong>
           <span>Support Software</span>
-        </div>
-      </div>
+        </span>
+      </button>
 
       <nav class="module-nav" aria-label="Workspace navigation">
         <button class="${!projectOpen ? "active" : ""}" data-action="go-workspace" ${projectOpen ? "" : 'aria-current="page"'}>Workspace</button>
@@ -525,6 +533,36 @@ function renderWorkspaceHeader() {
       ${renderWorkspaceActions()}
     </header>
   `;
+}
+
+function renderWorkspaceTour() {
+  const step = state.workspaceTourStep;
+  if (step === null) return "";
+  const { title, text } = WORKSPACE_TOUR[step];
+  const last = step === WORKSPACE_TOUR.length - 1;
+  return `
+    <aside class="workspace-tour" aria-labelledby="workspace-tour-title" tabindex="-1">
+      <div class="pipeline-header">
+        <p class="eyebrow">Workspace tour · ${step + 1} of ${WORKSPACE_TOUR.length}</p>
+        <button class="ghost-button" type="button" data-action="end-workspace-tour" aria-label="Close Workspace tour">×</button>
+      </div>
+      <h2 id="workspace-tour-title">${title}</h2>
+      <p>${text}</p>
+      <div class="button-row">
+        ${step ? '<button class="ghost-button" type="button" data-action="previous-tour-step">Back</button>' : ""}
+        ${last && state.selectedProject ? '<button class="secondary-button" type="button" data-action="tour-open-requirements">Open Requirements</button>' : ""}
+        <button class="primary-button" type="button" data-action="${last ? "end-workspace-tour" : "next-tour-step"}">${last ? "Done" : "Next"}</button>
+      </div>
+    </aside>`;
+}
+
+function focusWorkspaceTour() {
+  const { target } = WORKSPACE_TOUR[state.workspaceTourStep];
+  const element = root.querySelector(target);
+  if (element && !element.closest(".workspace-header")) {
+    element.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
+  root.querySelector(".workspace-tour")?.focus({ preventScroll: true });
 }
 
 function renderThemeToggle() {
@@ -1360,6 +1398,11 @@ function renderReportSelect(name, label, options, labels = {}) {
 }
 
 function bindEvents() {
+  const tourStep = WORKSPACE_TOUR[state.workspaceTourStep];
+  if (tourStep) root.querySelector(tourStep.target)?.classList.add("workspace-tour-highlight");
+  root.querySelector(".workspace-tour")?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") root.querySelector('.workspace-tour [data-action="end-workspace-tour"]')?.click();
+  });
   root.querySelector("[data-display-name-form]")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (state.loading) return;
@@ -1489,6 +1532,26 @@ function bindEvents() {
 async function handleAction(event) {
   const element = event.currentTarget;
   const action = element.dataset.action;
+
+  if (["start-workspace-tour", "previous-tour-step", "next-tour-step", "end-workspace-tour", "tour-open-requirements"].includes(action)) {
+    if (action === "end-workspace-tour" || action === "tour-open-requirements") {
+      state.workspaceTourStep = null;
+      if (action === "tour-open-requirements" && state.selectedProject) state.activeModule = "requirements";
+      render();
+      root.querySelector(action === "end-workspace-tour" ? ".workspace-tour-trigger" : '[data-module="requirements"]')?.focus();
+      return;
+    }
+    if (action === "start-workspace-tour") {
+      closeProject();
+      state.workspaceTourStep = 0;
+    } else {
+      state.workspaceTourStep += action === "next-tour-step" ? 1 : -1;
+      if (state.workspaceTourStep < 2 && state.selectedProject) closeProject();
+    }
+    render();
+    focusWorkspaceTour();
+    return;
+  }
 
   if (["requirements", "search"].includes(state.activeModule) && ["select-requirement", "close-library-requirement", "edit-requirement"].includes(action)) {
     if (state.activeModule === "search") state.searchFiltersOpen = Boolean(root.querySelector(".search-filters")?.open);
