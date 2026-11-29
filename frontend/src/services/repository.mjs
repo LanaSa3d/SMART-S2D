@@ -106,11 +106,18 @@ export async function createOrganization(name, description = "") {
   const user = await getCurrentUser();
   await ensureProfile(user);
 
-  const { data: organization, error: organizationError } = await client
-    .from("organizations")
-    .insert({ name, description, invite_code: generateInviteCode(), created_by: user.id })
-    .select()
-    .single();
+  let organization;
+  let organizationError;
+  for (let attempt = 0; attempt < 3 && !organization; attempt += 1) {
+    const result = await client
+      .from("organizations")
+      .insert({ name, description, invite_code: generateInviteCode(), created_by: user.id })
+      .select()
+      .single();
+    organization = result.data;
+    organizationError = result.error;
+    if (organizationError && !/invite_code|duplicate/i.test(organizationError.message ?? "")) break;
+  }
   throwIfError(organizationError);
 
   const { error: memberError } = await client.from("organization_members").insert({
@@ -118,7 +125,10 @@ export async function createOrganization(name, description = "") {
     user_id: user.id,
     role: "Admin",
   });
-  throwIfError(memberError);
+  if (memberError) {
+    await client.from("organizations").delete().eq("id", organization.id);
+    throwIfError(memberError);
+  }
 
   return { ...organization, role: "Admin" };
 }

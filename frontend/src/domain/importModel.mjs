@@ -6,6 +6,24 @@ export function parseTxtRequirements(text, sourceName = "requirements.txt") {
   return buildCandidateResult(splitRequirementText(text), "TXT", sourceName);
 }
 
+export function parseXmlRequirements(xmlText, sourceName = "requirements.xml") {
+  const text = String(xmlText ?? "").trim();
+  if (!text) return { candidates: [], warnings: ["The XML file is empty."] };
+
+  const statements = [];
+  const elementPattern = /<(?:formal_statement|statement|requirement|description)(?:\s[^>]*)?>([\s\S]*?)<\/(?:formal_statement|statement|requirement|description)>/gi;
+  for (const match of text.matchAll(elementPattern)) {
+    const value = decodeXml(stripXmlTags(match[1])).trim();
+    if (value) statements.push(value);
+  }
+
+  if (!statements.length) {
+    return { candidates: [], warnings: ["No requirement statements were found in the XML file."] };
+  }
+
+  return buildCandidateResult(statements, "XML", sourceName);
+}
+
 export function parseCsvRequirements(csvText, sourceName = "requirements.csv") {
   const rows = parseCsvRows(csvText);
   if (rows.length < 2) {
@@ -39,11 +57,11 @@ export function parseCsvRequirements(csvText, sourceName = "requirements.csv") {
   };
 }
 
-export function parseDocxRequirements() {
-  return {
-    candidates: [],
-    warnings: ["DOCX import review is planned for the next parser slice."],
-  };
+export function parseDocxRequirements(documentText = "", sourceName = "requirements.docx") {
+  const statements = splitRequirementText(documentText);
+  return statements.length
+    ? buildCandidateResult(statements, "DOCX", sourceName)
+    : { candidates: [], warnings: ["No readable requirement statements were found in the DOCX file."] };
 }
 
 function buildCandidateResult(statements, sourceType, sourceName) {
@@ -94,4 +112,17 @@ function parseCsvRows(csvText) {
 
 function normalizeHeader(value) {
   return String(value ?? "").trim().toLowerCase().replace(/\s+/g, "_");
+}
+
+function stripXmlTags(value) {
+  return String(value ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+}
+
+function decodeXml(value) {
+  return String(value ?? "")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&");
 }

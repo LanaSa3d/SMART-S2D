@@ -1,6 +1,6 @@
 import { getAppConfig, hasSupabaseConfig } from "../config.mjs";
 
-const SESSION_KEY = "smart-s2d.supabase.session";
+const SESSION_KEY = "smart-s2d.supabase.session.v2";
 const LOCAL_DB_KEY = "smart-s2d.local.database";
 
 let client;
@@ -491,10 +491,10 @@ async function authRequest(baseUrl, anonKey, path, options) {
 }
 
 function authHeaders(anonKey, accessToken) {
-  return {
-    apikey: anonKey,
-    Authorization: `Bearer ${accessToken || anonKey}`,
-  };
+  const headers = { apikey: anonKey };
+  const bearerToken = isJwt(accessToken) ? accessToken : isJwt(anonKey) ? anonKey : "";
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+  return headers;
 }
 
 function readSession() {
@@ -502,6 +502,10 @@ function readSession() {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const session = JSON.parse(raw);
+    if (!isJwt(session.access_token)) {
+      clearSession();
+      return null;
+    }
     if (session.expires_at && session.expires_at <= Math.floor(Date.now() / 1000)) {
       clearSession();
       return null;
@@ -510,6 +514,18 @@ function readSession() {
   } catch {
     clearSession();
     return null;
+  }
+}
+
+function isJwt(value) {
+  if (typeof value !== "string") return false;
+  const parts = value.split(".");
+  if (parts.length !== 3 || parts.some((part) => !part)) return false;
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.sub === "string" && payload.sub.length > 0;
+  } catch {
+    return false;
   }
 }
 

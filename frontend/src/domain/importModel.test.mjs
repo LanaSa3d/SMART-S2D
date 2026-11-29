@@ -5,6 +5,7 @@ import {
   parseDocxRequirements,
   parsePastedRequirements,
   parseTxtRequirements,
+  parseXmlRequirements,
 } from "./importModel.mjs";
 
 describe("requirement import candidates", () => {
@@ -46,12 +47,15 @@ describe("requirement import candidates", () => {
     assert.equal(result.candidates[0].sourceType, "CSV");
   });
 
-  it("returns an explicit docx parser warning until docx extraction is implemented", () => {
-    const result = parseDocxRequirements();
+  it("extracts requirements from XML exports", () => {
+    const result = parseXmlRequirements("<requirements><requirement><formal_statement>The software shall export reports.</formal_statement></requirement></requirements>");
+    assert.equal(result.candidates.length, 1);
+    assert.equal(result.candidates[0].sourceType, "XML");
+  });
 
-    assert.deepEqual(result.candidates, []);
-    assert.deepEqual(result.warnings, [
-      "DOCX import review is planned for the next parser slice.",
-    ]);
+  it("turns extracted DOCX text into candidates", () => {
+    const result = parseDocxRequirements("The software shall export reports.\nThe software shall store metadata.");
+    assert.equal(result.candidates.length, 2);
+    assert.equal(result.candidates[0].sourceType, "DOCX");
   });
 });

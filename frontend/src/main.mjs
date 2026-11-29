@@ -10,7 +10,8 @@ import {
 import { buildDashboardSummary, filterRequirements } from "./domain/dashboardModel.mjs";
 import { REQUIREMENT_PRIORITIES, REQUIREMENT_STATUSES, SOURCE_TYPES } from "./domain/entities.mjs";
 import { buildDocxHtml, buildRequirementsXml } from "./domain/exportModel.mjs";
-import { parseDocxRequirements, parsePastedRequirements, parseTxtRequirements } from "./domain/importModel.mjs";
+import { parseDocxRequirements, parsePastedRequirements, parseXmlRequirements } from "./domain/importModel.mjs";
+import { answerAssistantQuestion, buildRequirementDraft, getAssistantQuestion, getMissingTemplateFields } from "./domain/assistantModel.mjs";
 import { suggestSmartCategory, validateRequirementWriting } from "./domain/smartRules.mjs";
 import {
   REQUIREMENT_TAXONOMIES,
@@ -61,18 +62,20 @@ const WORKSPACE_TOUR = [
 
 const MODULES = [
   ["dashboard", "Dashboard"],
-  ["wizard", "SMART Requirement Template"],
+  ["wizard", "Requirement Template"],
   ["requirements", "Requirements"],
   ["taxonomy", "Taxonomy"],
   ["search", "Search"],
+  ["assistant", "AI Assistant"],
   ["reports", "Reports"],
-  ["settings", "Admin/Settings"],
+  ["settings", "Settings"],
+  ["contact", "Help"],
 ];
 
 const SOURCE_LABELS = {
   Manual: "Form editor",
   Paste: "Text editor",
-  TXT: "Import XML",
+  XML: "Import XML",
   DOCX: "Import DOCX",
 };
 
@@ -105,6 +108,7 @@ const state = {
   importText: "",
   importSource: "Manual",
   importCandidates: [],
+  importFileName: "",
   filters: {
     keyword: "",
     subject: "",
@@ -124,8 +128,18 @@ const state = {
   recoveryAccessToken: "",
   companyAction: "create",
   workspaceTourStep: null,
+  assistantOpen: false,
+  assistantInput: "",
+  assistantMessages: [
+    { role: "assistant", text: "Describe what the software should do. I will ask for any missing information, prepare a SMART/R2F requirement, and show it to you before anything is saved." },
+  ],
+  assistantInterview: null,
+  assistantReadyDraft: null,
+  assistantFormDraft: null,
+  assistantLastRequirement: null,
   editingProjectId: "",
   notice: "",
+  noticeModule: "",
   error: "",
 };
 
@@ -150,7 +164,8 @@ async function init() {
       await loadWorkspace();
     }
   } catch (error) {
-    state.error = error.message ?? String(error);
+    const message = error.message ?? String(error);
+    if (!resetInvalidSession(message)) state.error = message;
   } finally {
     state.initialized = true;
     state.loading = false;
@@ -239,7 +254,7 @@ function render() {
   }
 
   root.innerHTML = `
-    <div class="app-shell workspace-shell ${state.selectedProject ? (["dashboard", "wizard", "requirements", "taxonomy", "search", "reports", "settings"].includes(state.activeModule) ? "workspace-atlas project-atlas" : "") : "workspace-atlas"}">
+    <div class="app-shell workspace-shell ${state.selectedProject ? "workspace-atlas project-atlas" : "workspace-atlas"}">
       ${renderWorkspaceHeader()}
       <main class="main-surface">
         ${renderTopbar()}
@@ -247,9 +262,11 @@ function render() {
         ${state.selectedProject ? renderProjectModule() : renderWorkspaceDashboard()}
       </main>
       ${renderWorkspaceTour()}
+      ${state.selectedProject ? renderAssistantDock() : ""}
     </div>
   `;
   bindEvents();
+  globalThis.lucide?.createIcons?.({ attrs: { "stroke-width": 1.8 } });
 }
 
 function renderMissingConfig() {
@@ -567,7 +584,8 @@ function focusWorkspaceTour() {
 
 function renderThemeToggle() {
   const next = document.documentElement.dataset.theme === "light" ? "Dark" : "Light";
-  return `<button class="ghost-button theme-toggle" type="button" data-theme-toggle>${next} mode</button>`;
+  const icon = next === "Light" ? "sun" : "moon";
+  return `<button class="icon-button topbar-icon theme-toggle" type="button" data-theme-toggle aria-label="Switch to ${next.toLowerCase()} mode" title="Switch to ${next.toLowerCase()} mode"><i data-lucide="${icon}"></i></button>`;
 }
 
 function renderWorkspaceActions() {
@@ -575,23 +593,33 @@ function renderWorkspaceActions() {
     <div class="topbar-actions" role="group" aria-label="Workspace actions">
       <span class="role-chip">${escapeHtml(state.activeRole)}</span>
       ${renderThemeToggle()}
-      <button class="ghost-button" data-action="refresh" type="button">Refresh</button>
-      <button class="secondary-button" data-action="sign-out" type="button">Sign out</button>
+      <button class="icon-button topbar-icon" data-action="refresh" type="button" aria-label="Refresh workspace" title="Refresh workspace"><i data-lucide="refresh-cw"></i></button>
+      <button class="icon-button topbar-icon" data-action="sign-out" type="button" aria-label="Sign out" title="Sign out"><i data-lucide="log-out"></i></button>
     </div>
   `;
 }
 
 function renderTopbar() {
+  const titles = {
+    wizard: "New requirement",
+    requirements: "Requirements",
+    taxonomy: "Taxonomy",
+    search: "Search",
+    assistant: "AI Assistant",
+    reports: "Reports",
+    settings: "Settings",
+    contact: "Help & Contact",
+  };
   return `
-    ${state.selectedProject && ["dashboard", "wizard", "requirements", "taxonomy", "reports", "settings"].includes(state.activeModule) ? `<div class="project-context"><span>${state.activeModule === "dashboard" ? "Project workspace" : escapeHtml(state.selectedProject.name)}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
-    <header class="topbar"><h1>${state.selectedProject && state.activeModule === "wizard" ? "New requirement" : state.activeModule === "settings" ? "Admin/Settings" : state.activeModule === "reports" ? "Reports" : state.activeModule === "taxonomy" ? "Taxonomy" : state.activeModule === "requirements" ? "Requirements" : escapeHtml(state.selectedProject?.name ?? "Workspace")}</h1></header>
+    ${state.selectedProject ? `<div class="project-context"><span>${state.activeModule === "dashboard" ? "Project workspace" : escapeHtml(state.selectedProject.name)}</span><span>${escapeHtml(state.selectedOrganization?.name ?? "")}</span></div>` : ""}
+    <header class="topbar"><h1>${escapeHtml(state.selectedProject ? (titles[state.activeModule] ?? state.selectedProject.name) : "Workspace")}</h1></header>
   `;
 }
 
 function renderFeedback() {
   return `
     ${state.loading ? `<div class="notice">Working...</div>` : ""}
-    ${state.notice ? `<div class="notice">${escapeHtml(state.notice)}</div>` : ""}
+    ${state.notice && (!state.noticeModule || state.noticeModule === state.activeModule) ? `<div class="notice">${escapeHtml(state.notice)}</div>` : ""}
     ${state.error ? `<div class="error-box">${escapeHtml(state.error)}</div>` : ""}
   `;
 }
@@ -773,8 +801,10 @@ function renderProjectModule() {
   if (state.activeModule === "requirements") return renderRequirements();
   if (state.activeModule === "taxonomy") return renderTaxonomy();
   if (state.activeModule === "search") return renderSearch();
+  if (state.activeModule === "assistant") return renderAssistantPage();
   if (state.activeModule === "reports") return renderReports();
   if (state.activeModule === "settings") return renderSettings();
+  if (state.activeModule === "contact") return renderContact();
   return renderDashboard();
 }
 
@@ -833,6 +863,8 @@ function renderDashboard() {
 }
 
 function renderWizard() {
+  const missing = getMissingTemplateFields(state.templateValues);
+  const importMode = ["XML", "DOCX"].includes(state.importSource);
   return `
     <section class="panel requirement-studio studio-flow" aria-labelledby="studio-flow-title">
       <h2 id="studio-flow-title">Write &amp; Review</h2>
@@ -842,7 +874,9 @@ function renderWizard() {
       </div>
       <div id="studio-write" data-studio-panel="write">
         <div class="studio-sources" role="group" aria-label="Requirement source">
-          ${SOURCE_TYPES.map((source) => `<button type="button" aria-pressed="${state.importSource === source}" data-action="set-source" data-source="${source}">${escapeHtml(displaySourceName(source))}</button>`).join("")}
+          <button type="button" aria-pressed="${state.importSource === "Manual"}" data-action="set-source" data-source="Manual">Form editor</button>
+          <button type="button" aria-pressed="${state.importSource === "Paste"}" data-action="set-source" data-source="Paste">Text editor</button>
+          <button type="button" aria-pressed="${importMode}" data-action="set-source" data-source="XML">Import requirements</button>
         </div>
         ${state.importSource === "Manual" ? "" : renderImportPanel()}
         <div class="studio-category">
@@ -854,8 +888,10 @@ function renderWizard() {
           <p>${escapeHtml(SOFTWARE_CATEGORY_TEMPLATES[state.selectedCategory].intent)}</p>
         </div>
         ${renderTemplateForm()}
+        ${state.importSource === "Manual" ? `<div class="button-row contextual-assistant-action"><button class="ghost-button" type="button" data-action="assistant-review-form"><i data-lucide="sparkles"></i> Review this form with the assistant</button></div>` : ""}
+        ${missing.length ? `<p class="studio-required-note" role="status"><strong>Complete before review:</strong> ${missing.map(escapeHtml).join(", ")}.</p>` : ""}
         <div class="studio-review-actions">
-          <button class="primary-button" type="button" data-studio-step="review">Review statement →</button>
+          <button class="primary-button" type="button" data-studio-step="review" ${missing.length ? "disabled" : ""}>Review statement →</button>
         </div>
       </div>
 
@@ -865,7 +901,7 @@ function renderWizard() {
         <div class="studio-review-actions">
           <button class="ghost-button" type="button" data-studio-step="write">Back to writing</button>
           <button class="secondary-button" type="button" data-action="copy-statement">Copy statement</button>
-          <button class="primary-button" type="button" data-action="save-requirement">Save requirement</button>
+          <button class="primary-button" type="button" data-action="save-requirement" ${missing.length ? "disabled" : ""}>Save requirement</button>
         </div>
         <p class="studio-copy-status" data-studio-copy-status role="status"></p>
       </div>
@@ -898,12 +934,31 @@ function renderStudioPreview(showDetails = false) {
 }
 
 function renderImportPanel() {
+  if (state.importSource === "Paste") {
+    return `
+      <div class="import-panel text-editor-panel">
+        <label class="field"><span>Write or paste a requirement</span>
+          <textarea data-action="set-import-text" rows="6" placeholder="Example: The software shall display requirement status to analysts.">${escapeHtml(state.importText)}</textarea>
+        </label>
+        <div class="button-row">
+          <button class="secondary-button" type="button" data-action="generalize-text">Fill form from text</button>
+          <button class="ghost-button" type="button" data-action="assistant-from-text"><i data-lucide="sparkles"></i> Ask the assistant</button>
+        </div>
+      </div>`;
+  }
   return `
     <div class="import-panel">
-      <textarea data-action="set-import-text" rows="5" placeholder="Text or import requirements here.">${escapeHtml(state.importText)}</textarea>
-      <button class="secondary-button" data-action="parse-import">Review requirements</button>
+      <div class="import-type-switch" role="group" aria-label="Import file type">
+        <button type="button" data-action="set-source" data-source="XML" aria-pressed="${state.importSource === "XML"}">XML</button>
+        <button type="button" data-action="set-source" data-source="DOCX" aria-pressed="${state.importSource === "DOCX"}">DOCX</button>
+      </div>
+      <label class="file-drop">
+        <i data-lucide="upload" aria-hidden="true"></i>
+        <span><strong>${state.importFileName ? escapeHtml(state.importFileName) : `Choose a ${state.importSource} file`}</strong><small>The imported requirements remain editable before saving.</small></span>
+        <input type="file" data-import-file accept="${state.importSource === "XML" ? ".xml,text/xml,application/xml" : ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"}" />
+      </label>
       <div class="candidate-list">
-        ${state.importCandidates.map((candidate) => `<div class="candidate-card"><strong>${escapeHtml(candidate.tempId)} ${escapeHtml(candidate.title)}</strong><span>${escapeHtml(candidate.rawText)}</span></div>`).join("")}
+        ${state.importCandidates.map((candidate, index) => `<article class="candidate-card"><strong>${escapeHtml(candidate.tempId)} ${escapeHtml(candidate.title)}</strong><span>${escapeHtml(candidate.rawText)}</span><div class="button-row"><button type="button" class="tiny-button" data-action="use-import-candidate" data-index="${index}">Use in form</button><button type="button" class="tiny-button" data-action="assistant-import-candidate" data-index="${index}"><i data-lucide="sparkles"></i> Ask assistant</button></div></article>`).join("")}
       </div>
     </div>
   `;
@@ -912,29 +967,26 @@ function renderImportPanel() {
 function renderTemplateForm() {
   return `
     <form class="template-form">
+      ${renderField("softwareName", "Software name")}
+      ${renderSelect("obligation", "Obligation", ["shall", "should", "must"])}
+      ${renderSelect("relationVerb", "Relation verb", ["ensure", "require", "adopt"])}
+      ${renderField("genericSubject", "Generic subject")}
       ${renderField("specificSubjectName", "Specific subject name")}
       ${renderSelect("priority", "Priority", REQUIREMENT_PRIORITIES)}
       ${renderField("specificSubjectStatement", "Specific subject statement", true)}
       ${renderField("specificSubjectModel", "Specific subject model")}
       ${renderSelect("status", "Status", REQUIREMENT_STATUSES, STATUS_LABELS)}
-      <details class="studio-details studio-form-details">
-        <summary>Template settings and notes</summary>
-        <div class="template-form">
-          ${renderField("softwareName", "Software name")}
-          ${renderSelect("obligation", "Obligation", ["shall", "should", "must"])}
-          ${renderSelect("relationVerb", "Relation verb", ["ensure", "require", "adopt"])}
-          ${renderField("genericSubject", "Generic subject")}
-          ${renderSelect("sourceType", "Source type", SOURCE_TYPES, SOURCE_LABELS)}
-          ${renderField("notes", "Notes", true)}
-        </div>
-      </details>
+      <label class="field"><span>Source type</span><input value="${escapeHtml(displaySourceName(state.importSource))}" readonly aria-readonly="true" /></label>
+      ${renderField("notes", "Notes", true)}
     </form>
   `;
 }
 
 function renderRequirements() {
-  const { requirements } = state;
-  const selected = requirements.find(({ id }) => id === state.selectedRequirementId);
+  const groups = Object.keys(SOFTWARE_CATEGORY_TEMPLATES).map((subject) => ({
+    subject,
+    requirements: state.requirements.filter((item) => item.final_subject === subject),
+  }));
   return `
     <section class="panel requirement-library" aria-labelledby="requirement-library-title">
       <div class="pipeline-header">
@@ -947,24 +999,36 @@ function renderRequirements() {
           <button class="primary-button" type="button" data-action="set-module" data-module="wizard">+ New requirement</button>
         </div>
       </div>
-      ${requirements.length
-        ? `${selected ? `<section class="requirement-inspector" aria-label="Selected requirement" tabindex="-1">
-            ${renderSelectedRequirement()}
-            <div class="requirement-board-inspector-actions">
-              <button class="ghost-button" type="button" data-action="close-library-requirement" data-id="${escapeHtml(selected.id)}">Close details</button>
-              ${canEditRequirement(state.selectedOrganization?.role, selected, state.session?.user?.id) ? `<button class="tiny-button danger" type="button" data-action="delete-requirement" data-id="${escapeHtml(selected.id)}">Delete requirement</button>` : ""}
-            </div>
-          </section>` : ""}
-          <div class="requirement-board">${[...new Set([...REQUIREMENT_STATUSES, ...requirements.map((item) => item.status)])].map((status) => {
-                const items = requirements.filter((requirement) => requirement.status === status);
-                return `<section class="requirement-lane" data-status="${status}">
-                  <h3>${escapeHtml(displayStatusName(status) || "Other")}<span class="count-pill">${items.length}</span></h3>
-                  ${items.length ? `<ul class="requirement-board-cards">${items.map(renderRequirementBoardCard).join("")}</ul>` : '<p class="requirement-lane-empty muted">No requirements</p>'}
-                </section>`;
-              }).join("")}</div>`
+      ${state.requirements.length
+        ? `<div class="requirement-category-list">${groups.map(({ subject, requirements }) => `
+            <details class="requirement-category-group" ${requirements.some(({ id }) => id === state.selectedRequirementId) ? "open" : ""}>
+              <summary><span>${escapeHtml(displaySubjectName(subject))}</span><span class="count-pill">${requirements.length}</span><i data-lucide="chevron-down" aria-hidden="true"></i></summary>
+              ${requirements.length ? `<div class="table-wrap"><table class="requirement-table">
+                <thead><tr><th>Code</th><th>Requirement</th><th>Category</th><th>Priority</th><th>Status</th><th class="action-heading">Actions</th></tr></thead>
+                <tbody>${requirements.map(renderRepositoryRequirementRow).join("")}</tbody>
+              </table></div>` : `<p class="project-empty muted">No requirements in this category.</p>`}
+            </details>`).join("")}</div>`
         : `<div class="project-empty"><strong>No requirements yet</strong><p class="muted">Create a requirement to start building this repository.</p></div>`}
     </section>
   `;
+}
+
+function renderRepositoryRequirementRow(requirement) {
+  const selected = state.selectedRequirementId === requirement.id;
+  const canEdit = canEditRequirement(state.selectedOrganization?.role, requirement, state.session?.user?.id);
+  const id = escapeHtml(requirement.id);
+  return `<tr class="${selected ? "is-selected" : ""}">
+    <td><span class="requirement-code">${escapeHtml(requirement.requirement_code)}</span></td>
+    <td><strong>${escapeHtml(requirement.title)}</strong>${selected ? renderSelectedRequirement() : ""}</td>
+    <td>${escapeHtml(requirement.final_category || "Unclassified")}</td>
+    <td>${escapeHtml(requirement.priority)}</td>
+    <td><span class="status-badge" data-status="${escapeHtml(requirement.status)}">${escapeHtml(displayStatusName(requirement.status))}</span></td>
+    <td><div class="requirement-icon-actions">
+      <button type="button" class="icon-button" data-action="${selected ? "close-library-requirement" : "select-requirement"}" data-id="${id}" title="${selected ? "Close details" : "View requirement"}" aria-label="${selected ? "Close details" : "View requirement"}"><i data-lucide="${selected ? "x" : "eye"}"></i></button>
+      ${canEdit ? `<button type="button" class="icon-button" data-action="edit-requirement" data-id="${id}" title="Edit requirement" aria-label="Edit requirement"><i data-lucide="pencil"></i></button>
+      <button type="button" class="icon-button danger" data-action="delete-requirement" data-id="${id}" title="Delete requirement" aria-label="Delete requirement"><i data-lucide="trash-2"></i></button>` : ""}
+    </div></td>
+  </tr>`;
 }
 
 function renderRequirementBoardCard(requirement) {
@@ -987,10 +1051,10 @@ function renderSearch() {
   };
   const activeFilters = Object.entries(state.filters).filter(([, value]) => value);
 
-  const filters = `<details class="studio-details search-filters" ${state.searchFiltersOpen ? "open" : ""}>
-        <summary>Filters${activeFilters.some(([key]) => key !== "keyword") ? ` · ${activeFilters.filter(([key]) => key !== "keyword").length} active` : ""}</summary>
+  const filters = `<section class="search-filters" aria-labelledby="search-filters-title">
+        <div class="search-filter-heading"><h3 id="search-filters-title">Filters</h3>${activeFilters.some(([key]) => key !== "keyword") ? `<span>${activeFilters.filter(([key]) => key !== "keyword").length} active</span>` : ""}</div>
         ${renderFilters()}
-      </details>`;
+      </section>`;
 
   return `
     <section class="panel requirement-library search-atlas" aria-labelledby="search-atlas-title">
@@ -1053,10 +1117,10 @@ function renderSearchResult(requirement) {
           <span>${escapeHtml(requirement.priority)} priority</span>
           <span>Validation: ${escapeHtml(requirement.validation_state)}</span>
         </div>
-        <div class="button-row requirement-actions">
-          <button class="tiny-button" type="button" aria-expanded="${selected}" data-action="${selected ? "close-library-requirement" : "select-requirement"}" data-id="${id}">${selected ? "Close" : "View"}</button>
-          ${canEdit ? `<button class="tiny-button" type="button" data-action="edit-requirement" data-id="${id}">Edit</button>
-            <button class="tiny-button danger" type="button" data-action="delete-requirement" data-id="${id}">Delete</button>` : ""}
+        <div class="requirement-icon-actions requirement-actions">
+          <button class="icon-button" type="button" aria-expanded="${selected}" data-action="${selected ? "close-library-requirement" : "select-requirement"}" data-id="${id}" aria-label="${selected ? "Close requirement" : "View requirement"}" title="${selected ? "Close requirement" : "View requirement"}"><i data-lucide="${selected ? "x" : "eye"}"></i></button>
+          ${canEdit ? `<button class="icon-button" type="button" data-action="edit-requirement" data-id="${id}" aria-label="Edit requirement" title="Edit requirement"><i data-lucide="pencil"></i></button>
+            <button class="icon-button danger" type="button" data-action="delete-requirement" data-id="${id}" aria-label="Delete requirement" title="Delete requirement"><i data-lucide="trash-2"></i></button>` : ""}
         </div>
       </div>
       ${selected ? renderSelectedRequirement() : ""}
@@ -1169,6 +1233,9 @@ function renderTaxonomy() {
     <section class="panel taxonomy-concepts" aria-labelledby="taxonomy-concepts-title">
       <p class="eyebrow">Hybrid taxonomy</p>
       <h2 id="taxonomy-concepts-title">Endogenous requirements</h2>
+        <div class="taxonomy-path" aria-label="Active taxonomy path">
+          <span>Endogenous requirements</span><i data-lucide="chevron-right"></i><strong>Software requirements</strong><i data-lucide="chevron-right"></i><span>4 active subjects</span>
+        </div>
         <div class="taxonomy-concept-heading"><h3>Software requirements</h3><span>${subjects.filter(({ records }) => records.length).length} of ${subjects.length} subjects represented</span></div>
         <div class="taxonomy-coverage-grid">
           ${subjects.map(({ name, intent, records }) => `
@@ -1190,6 +1257,69 @@ function renderTaxonomy() {
       <details class="studio-details taxonomy-future"><summary>Future branches</summary><ul><li>Operation requirements</li><li>Development requirements</li></ul></details>
     </section>
   `;
+}
+
+function renderAssistantPage() {
+  return `
+    <section class="panel assistant-page" aria-labelledby="assistant-page-title">
+      <div class="pipeline-header">
+        <div><p class="eyebrow">Guided requirement support</p><h2 id="assistant-page-title">SMART-S2D Assistant</h2></div>
+        <span class="count-pill">Human review required</span>
+      </div>
+      <div class="assistant-page-layout">
+        <section class="assistant-chat" aria-label="Assistant conversation">
+          <h3>Requirement conversation</h3>
+          ${renderAssistantMessages()}
+          ${renderAssistantDraftActions()}
+          <div class="assistant-prompt-row"><input data-assistant-question placeholder="Describe a requirement or answer the assistant" /><button class="secondary-button" type="button" data-action="assistant-ask" aria-label="Send message"><i data-lucide="send"></i></button></div>
+          <p class="assistant-grounding">You can also ask questions about using SMART-S2D. Unverified questions are referred to Help &amp; Contact.</p>
+        </section>
+      </div>
+    </section>`;
+}
+
+function renderAssistantDock() {
+  return `
+    <button class="assistant-fab" type="button" data-action="toggle-assistant" aria-expanded="${state.assistantOpen}" aria-controls="assistant-drawer" title="Open SMART-S2D Assistant"><i data-lucide="sparkles"></i><span>Assistant</span></button>
+    ${state.assistantOpen ? `<aside id="assistant-drawer" class="assistant-drawer" aria-label="SMART-S2D Assistant">
+      <div class="pipeline-header"><div><p class="eyebrow">SMART-S2D</p><h2>Assistant</h2></div><button class="icon-button" type="button" data-action="toggle-assistant" aria-label="Close assistant"><i data-lucide="x"></i></button></div>
+      ${renderAssistantMessages()}
+      ${renderAssistantDraftActions()}
+      <label class="field"><span>Your response</span><textarea data-assistant-question rows="4" placeholder="Describe the requirement or answer the question above"></textarea></label>
+      <div class="button-row"><button class="primary-button" type="button" data-action="assistant-ask">Send</button></div>
+      <button class="ghost-button assistant-full-link" type="button" data-action="set-module" data-module="assistant">Open full assistant page</button>
+    </aside>` : ""}`;
+}
+
+function renderAssistantMessages() {
+  return `<div class="assistant-messages" aria-live="polite">${state.assistantMessages.slice(-10).map((message) => `<p class="assistant-message ${message.role}${message.requirement ? " requirement" : ""}"><span>${message.role === "assistant" ? (message.requirement ? "Generated requirement" : "Assistant") : "You"}</span>${escapeHtml(message.text)}</p>`).join("")}</div>`;
+}
+
+function renderAssistantDraftActions() {
+  if (!state.assistantReadyDraft) return "";
+  return `<div class="assistant-draft-actions" aria-label="Generated requirement actions">
+    <button class="secondary-button" type="button" data-action="assistant-refine">Request a change</button>
+    <button class="secondary-button" type="button" data-action="assistant-use-form">Use in form</button>
+    <button class="primary-button" type="button" data-action="assistant-save-direct">Save requirement</button>
+  </div>`;
+}
+
+function renderContact() {
+  return `
+    <section class="panel contact-page" aria-labelledby="contact-page-title">
+      <div class="pipeline-header"><div><p class="eyebrow">Support centre</p><h2 id="contact-page-title">Help &amp; Contact</h2></div><button class="secondary-button" type="button" data-action="open-assistant">Ask the assistant</button></div>
+      <div class="contact-layout">
+        <section class="contact-faq"><h3>Frequently asked questions</h3>
+          <details class="studio-details" open><summary>How do I join a company?</summary><p>Open Workspace, choose Join with code, and enter the six-digit code from your administrator.</p></details>
+          <details class="studio-details"><summary>How do I create a requirement?</summary><p>Open the SMART Requirement Template, choose a source, complete the form, review the statement, and save it.</p></details>
+          <details class="studio-details"><summary>How do imports work?</summary><p>Choose Import requirements, select XML or DOCX, upload a file, then choose a candidate to complete and review in the form.</p></details>
+          <details class="studio-details"><summary>Why are some actions unavailable?</summary><p>Your company role controls available actions. Contact your company administrator for additional access.</p></details>
+        </section>
+        <aside class="contact-card"><i data-lucide="mail"></i><h3>Contact support</h3><p>For questions the assistant cannot verify, contact the SMART-S2D team.</p>
+          <a href="mailto:202312109@yu.edu.sa">202312109@yu.edu.sa</a><a href="mailto:202312276@yu.edu.sa">202312276@yu.edu.sa</a><a href="mailto:202212576@yu.edu.sa">202212576@yu.edu.sa</a>
+        </aside>
+      </div>
+    </section>`;
 }
 
 function getReportRequirements() {
@@ -1307,25 +1437,6 @@ function renderSettings() {
             <div><dt>Role</dt><dd>${escapeHtml(state.activeRole)}</dd></div>
           </dl>
         </div>`;
-  const help = `<section class="settings-preview-card settings-help" aria-labelledby="settings-help-title">
-      <h2 id="settings-help-title">Help &amp; support</h2>
-      <details class="studio-details"><summary>How do I join a company?</summary>
-        <p>Open Workspace, choose Join with code, and enter the six-digit code from your company administrator.</p>
-      </details>
-      <details class="studio-details"><summary>How do I create a requirement?</summary>
-        <p>Open a project and choose New requirement. Write the requirement, review the generated statement, and save it.</p>
-      </details>
-      <details class="studio-details"><summary>How do I export requirements?</summary>
-        <p>Open Reports and choose a format. Use Choose requirements to export specific records, or Search results to export your filtered list.</p>
-      </details>
-      <details class="studio-details"><summary>Why are some actions unavailable?</summary>
-        <p>Your company role controls what you can manage. Ask your company administrator if you need access.</p>
-      </details>
-      <div class="export-summary support-contact">
-        <strong>Contact us</strong>
-        <p><a href="mailto:202312109@yu.edu.sa">202312109@yu.edu.sa</a>, <a href="mailto:202312276@yu.edu.sa">202312276@yu.edu.sa</a>, <a href="mailto:202212576@yu.edu.sa">202212576@yu.edu.sa</a></p>
-      </div>
-    </section>`;
   const name = user.user_metadata?.full_name || state.profile?.full_name || "Your account";
   const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
   const identity = `<section class="settings-preview-card settings-identity">
@@ -1345,7 +1456,7 @@ function renderSettings() {
             <section class="settings-preview-card"><h3>Profile &amp; appearance</h3>${appearance}${profile}</section>
             <section class="settings-preview-card"><h3>Sign-in &amp; verification</h3>${email}${phone}</section>
           </div>
-          <div class="settings-preview-stack">${workspace}${help}</div>
+          <div class="settings-preview-stack">${workspace}<section class="settings-preview-card"><h3>Support</h3><p class="muted">FAQs and contact details now have a dedicated Help &amp; Contact page.</p><button class="secondary-button" type="button" data-action="set-module" data-module="contact">Open Help &amp; Contact</button></section></div>
         </div>
     </section>
   `;
@@ -1476,6 +1587,7 @@ function bindEvents() {
   });
 
   root.querySelectorAll("[data-action]").forEach((element) => {
+    if (element.matches("input, textarea")) return;
     if (element.tagName === "SELECT") {
       element.addEventListener("change", handleAction);
     } else {
@@ -1502,7 +1614,6 @@ function bindEvents() {
       const { filter } = element.dataset;
       const cursor = filter === "keyword" ? [element.selectionStart, element.selectionEnd] : null;
       state.filters[filter] = event.target.value;
-      state.searchFiltersOpen = Boolean(root.querySelector(".search-filters")?.open);
       render();
       const replacement = root.querySelector(`[data-filter="${filter}"]`);
       replacement?.focus({ preventScroll: true });
@@ -1527,11 +1638,123 @@ function bindEvents() {
       state.importText = event.target.value;
     });
   }
+
+  root.querySelector("[data-import-file]")?.addEventListener("change", async (event) => {
+    const [file] = event.target.files;
+    if (!file) return;
+    await runWithUi(() => handleImportFile(file));
+  });
+
+  root.querySelectorAll("[data-assistant-draft]").forEach((element) => {
+    element.addEventListener("input", (event) => { state.assistantInput = event.target.value; });
+  });
 }
 
 async function handleAction(event) {
   const element = event.currentTarget;
   const action = element.dataset.action;
+
+  if (action === "assistant-from-text") {
+    if (!state.importText.trim()) {
+      state.error = "Write or paste a requirement before asking the assistant.";
+      render();
+      return;
+    }
+    state.assistantOpen = true;
+    handleAssistantMessage(state.importText, "Paste");
+    render();
+    root.querySelector(".assistant-drawer textarea")?.focus();
+    return;
+  }
+
+  if (action === "assistant-import-candidate") {
+    const candidate = state.importCandidates[Number(element.dataset.index)];
+    if (!candidate) return;
+    state.assistantOpen = true;
+    handleAssistantMessage(candidate.rawText, state.importSource);
+    render();
+    root.querySelector(".assistant-drawer textarea")?.focus();
+    return;
+  }
+
+  if (action === "assistant-review-form") {
+    state.assistantOpen = true;
+    state.assistantReadyDraft = null;
+    state.assistantInterview = {
+      category: state.selectedCategory,
+      values: { ...state.templateValues, sourceType: "Manual" },
+      pendingField: "",
+    };
+    state.assistantMessages.push(
+      { role: "user", text: "Review the requirement currently written in the form." },
+      { role: "assistant", text: "I am checking the current form against the SMART/R2F requirement structure." },
+    );
+    continueAssistantInterview();
+    render();
+    root.querySelector(".assistant-drawer textarea")?.focus();
+    return;
+  }
+
+  if (["toggle-assistant", "open-assistant"].includes(action)) {
+    state.assistantOpen = action === "open-assistant" ? true : !state.assistantOpen;
+    render();
+    if (state.assistantOpen) root.querySelector(".assistant-drawer textarea")?.focus();
+    return;
+  }
+
+  if (action === "assistant-ask") {
+    const prompt = root.querySelector("[data-assistant-question]")?.value.trim();
+    if (!prompt) return;
+    state.assistantInput = prompt;
+    handleAssistantMessage(prompt);
+    render();
+    return;
+  }
+
+  if (action === "assistant-refine") {
+    state.assistantReadyDraft = null;
+    state.assistantInterview.pendingField = "specificSubjectStatement";
+    state.assistantMessages.push({ role: "assistant", text: "Tell me what you want changed in the requirement. I will revise it and show the complete requirement again." });
+    render();
+    return;
+  }
+
+  if (["assistant-use-form", "assistant-save-direct"].includes(action) && state.assistantReadyDraft) {
+    applyReadyAssistantDraft();
+    if (action === "assistant-use-form") {
+      state.assistantFormDraft = { ...state.assistantReadyDraft, values: { ...state.assistantReadyDraft.values } };
+      state.assistantReadyDraft = null;
+      state.assistantMessages.push({ role: "assistant", text: "This draft is now in the requirement form. The assistant will mark it as saved when you save it there." });
+      state.activeModule = "wizard";
+      state.assistantOpen = false;
+      state.notice = "The approved assistant draft is ready for final review in the form.";
+      state.noticeModule = "wizard";
+      render();
+    } else {
+      await runWithUi(async () => {
+        await handleSaveRequirement();
+      });
+    }
+    return;
+  }
+
+  if (action === "generalize-text") {
+    if (!state.importText.trim()) return;
+    applyAssistantDraft(state.importText, "Paste");
+    render();
+    return;
+  }
+
+  if (action === "use-import-candidate") {
+    const candidate = state.importCandidates[Number(element.dataset.index)];
+    if (candidate) {
+      applyAssistantDraft(candidate.rawText, state.importSource);
+      state.notice = `${candidate.tempId} loaded into the editable form.`;
+      state.noticeModule = "wizard";
+      render();
+    }
+    return;
+  }
 
   if (["start-workspace-tour", "previous-tour-step", "next-tour-step", "end-workspace-tour", "tour-open-requirements"].includes(action)) {
     if (action === "end-workspace-tour" || action === "tour-open-requirements") {
@@ -1554,7 +1777,6 @@ async function handleAction(event) {
   }
 
   if (["requirements", "search"].includes(state.activeModule) && ["select-requirement", "close-library-requirement", "edit-requirement"].includes(action)) {
-    if (state.activeModule === "search") state.searchFiltersOpen = Boolean(root.querySelector(".search-filters")?.open);
     state.editingRequirementId = "";
     state.selectedRequirementId = action === "close-library-requirement" ? "" : element.dataset.id;
     if (action === "edit-requirement") handleEditRequirement(element.dataset.id);
@@ -1585,7 +1807,6 @@ async function handleAction(event) {
   }
 
   if (action === "remove-search-filter" || action === "clear-search-filters") {
-    state.searchFiltersOpen = Boolean(root.querySelector(".search-filters")?.open);
     const keys = action === "clear-search-filters" ? Object.keys(state.filters) : [element.dataset.filterKey];
     for (const key of keys) state.filters[key] = "";
     render();
@@ -1597,7 +1818,6 @@ async function handleAction(event) {
     const filter = action === "view-project-status" ? "status" : "subject";
     state.filters = Object.fromEntries(Object.keys(state.filters).map((key) => [key, ""]));
     state.filters[filter] = element.dataset[filter];
-    state.searchFiltersOpen = true;
     state.activeModule = "search";
     render();
     root.querySelector(`[data-filter="${filter}"]`)?.focus();
@@ -1639,11 +1859,23 @@ async function handleAction(event) {
     return;
   }
 
+  if (action === "delete-requirement") {
+    const requirement = state.requirements.find((item) => item.id === element.dataset.id);
+    if (!requirement || !globalThis.confirm(`This action will permanently delete ${requirement.requirement_code}: ${requirement.title}. Are you sure you want to continue?`)) return;
+  }
+
   await runWithUi(async () => {
     if (action === "sign-out") await handleSignOut();
     if (action === "refresh") await refreshAll();
     if (action === "go-workspace") closeProject();
-    if (action === "set-module") state.activeModule = element.dataset.module;
+    if (action === "set-module") {
+      state.activeModule = element.dataset.module;
+      state.notice = "";
+      state.noticeModule = "";
+      state.selectedRequirementId = "";
+      state.editingRequirementId = "";
+      state.assistantOpen = false;
+    }
     if (action === "select-organization") await handleSelectOrganization(element.dataset.id);
     if (action === "update-organization") await handleSelectOrganization(element.dataset.id);
     if (action === "delete-organization") await handleDeleteOrganization(element.dataset.id);
@@ -1652,8 +1884,12 @@ async function handleAction(event) {
     if (action === "cancel-project-update") state.editingProjectId = "";
     if (action === "delete-project") await handleDeleteProject(element.dataset.id);
     if (action === "regenerate-invite-code") await handleRegenerateInviteCode();
-    if (action === "set-source") state.importSource = element.dataset.source;
-    if (action === "parse-import") handleParseImport();
+    if (action === "set-source") {
+      state.importSource = element.dataset.source;
+      state.templateValues = { ...state.templateValues, sourceType: state.importSource };
+      state.importCandidates = [];
+      state.importFileName = "";
+    }
     if (action === "save-requirement") await handleSaveRequirement();
     if (action === "select-requirement") state.selectedRequirementId = element.dataset.id;
     if (action === "edit-requirement") handleEditRequirement(element.dataset.id);
@@ -1865,22 +2101,135 @@ function closeProject() {
   state.selectedProject = null;
   state.requirements = [];
   state.activeModule = "dashboard";
+  state.notice = "";
+  state.noticeModule = "";
 }
 
 function handleSelectCategory(category) {
   state.selectedCategory = category;
-  state.templateValues = getDefaultTemplateValues(category);
+  state.templateValues = { ...getDefaultTemplateValues(category), sourceType: state.importSource };
 }
 
-function handleParseImport() {
-  const parsers = {
-    Paste: () => parsePastedRequirements(state.importText),
-    TXT: () => parseTxtRequirements(state.importText),
-    DOCX: () => parseDocxRequirements(),
+function handleAssistantMessage(prompt, sourceType = "Paste") {
+  state.assistantMessages.push({ role: "user", text: prompt });
+
+  const revisionSource = state.assistantReadyDraft ?? state.assistantFormDraft ?? state.assistantLastRequirement;
+  if (!state.assistantInterview?.pendingField && revisionSource && /\b(change|revise|modify|update|fix)\b/i.test(prompt)) {
+    state.assistantInterview = {
+      category: revisionSource.category,
+      values: { ...revisionSource.values },
+      requirementId: revisionSource.requirementId ?? "",
+      pendingField: "",
+    };
+    state.assistantReadyDraft = null;
+    state.assistantFormDraft = null;
+    const priority = prompt.match(/\b(high|medium|low)\b/i)?.[1];
+    const revisedStatement = prompt.match(/(?:statement|sentence|requirement)\s+to\s+(.+)$/i)?.[1];
+    if (priority) {
+      state.assistantInterview.values.priority = priority[0].toUpperCase() + priority.slice(1).toLowerCase();
+      continueAssistantInterview();
+    } else if (revisedStatement) {
+      state.assistantInterview.values.specificSubjectStatement = revisedStatement.replace(/[.]+$/, "");
+      continueAssistantInterview();
+    } else {
+      state.assistantInterview.pendingField = "specificSubjectStatement";
+      state.assistantMessages.push({ role: "assistant", text: "What should the revised software behavior say? Describe the change, and I will show the complete updated requirement before saving it." });
+    }
+    return;
+  }
+
+  if (state.assistantInterview?.pendingField) {
+    if (/\b(what (?:is|does)|what do you mean|explain|why do you need)\b/i.test(prompt)) {
+      const response = answerAssistantQuestion(prompt);
+      const fallback = state.assistantInterview.pendingField === "softwareName"
+        ? "The software name is the name of the system this requirement belongs to, such as SMART-S2D or Student Portal. I need it to write the formal requirement correctly."
+        : "This information helps me write a complete and testable requirement. Please describe it in your own words.";
+      state.assistantMessages.push(
+        { role: "assistant", text: response.grounded ? response.answer : fallback },
+        { role: "assistant", text: getAssistantQuestion(state.assistantInterview.values)?.question ?? "Please provide the missing information." },
+      );
+      return;
+    }
+    const { pendingField, values } = state.assistantInterview;
+    values[pendingField] = prompt.replace(/[.]+$/, "").trim();
+    state.assistantInterview.pendingField = "";
+    continueAssistantInterview();
+    return;
+  }
+
+  const helpResponse = answerAssistantQuestion(prompt);
+  const looksLikeQuestion = /^(how|where|what|can i|why)\b/i.test(prompt);
+  if (looksLikeQuestion && helpResponse.grounded) {
+    state.assistantMessages.push({ role: "assistant", text: helpResponse.answer });
+    return;
+  }
+
+  const draft = buildRequirementDraft(prompt, sourceType);
+  state.assistantReadyDraft = null;
+  state.assistantInterview = { category: draft.category, values: draft.values, pendingField: "" };
+  state.assistantMessages.push({
+    role: "assistant",
+    text: `I classified this as ${displaySubjectName(draft.category)}. I need a few project-specific details before I can prepare the formal requirement.`,
+  });
+  continueAssistantInterview();
+}
+
+function continueAssistantInterview() {
+  const interview = state.assistantInterview;
+  const nextQuestion = getAssistantQuestion(interview.values);
+  if (nextQuestion) {
+    interview.pendingField = nextQuestion.field;
+    state.assistantMessages.push({ role: "assistant", text: nextQuestion.question });
+    return;
+  }
+
+  const formalStatement = buildTemplateStatement(interview.category, interview.values);
+  state.assistantReadyDraft = {
+    category: interview.category,
+    values: { ...interview.values },
+    formalStatement,
+    requirementId: interview.requirementId ?? "",
   };
-  const result = (parsers[state.importSource] ?? parsers.Paste)();
+  state.assistantMessages.push(
+    { role: "assistant", text: "I prepared the requirement according to the SMART/R2F form. Review it before choosing what to do.", requirement: false },
+    { role: "assistant", text: formalStatement, requirement: true },
+  );
+}
+
+function applyReadyAssistantDraft() {
+  const draft = state.assistantReadyDraft;
+  state.selectedCategory = draft.category;
+  state.importSource = "Paste";
+  state.templateValues = { ...draft.values };
+}
+
+function applyAssistantDraft(text, sourceType) {
+  const draft = buildRequirementDraft(text, sourceType);
+  state.selectedCategory = draft.category;
+  state.importSource = sourceType;
+  state.templateValues = draft.values;
+}
+
+async function handleImportFile(file) {
+  state.importFileName = file.name;
+  let result;
+  if (state.importSource === "XML") {
+    result = parseXmlRequirements(await file.text(), file.name);
+  } else {
+    if (!globalThis.JSZip) throw new Error("The DOCX reader is still loading. Try selecting the file again in a moment.");
+    const archive = await globalThis.JSZip.loadAsync(await file.arrayBuffer());
+    const documentXml = await archive.file("word/document.xml")?.async("text");
+    if (!documentXml) throw new Error("This DOCX file does not contain a readable Word document.");
+    const text = documentXml
+      .replace(/<w:tab\/?[^>]*>/g, "\t")
+      .replace(/<\/w:p>/g, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">");
+    result = parseDocxRequirements(text, file.name);
+  }
   state.importCandidates = result.candidates;
-  state.notice = result.warnings[0] ?? `${result.candidates.length} candidate(s) ready for review.`;
+  state.notice = result.warnings[0] ?? `${result.candidates.length} requirement candidate(s) ready. Choose one to fill the form.`;
+  state.noticeModule = "wizard";
 }
 
 async function handleSaveRequirement() {
@@ -1888,10 +2237,17 @@ async function handleSaveRequirement() {
     throw new Error("Select a company and project before saving requirements.");
   }
 
+  const missing = getMissingTemplateFields(state.templateValues);
+  if (missing.length) throw new Error(`Complete these fields before saving: ${missing.join(", ")}.`);
+
   const formalStatement = buildTemplateStatement(state.selectedCategory, state.templateValues);
   const validation = validateRequirementWriting(formalStatement);
   const suggestion = suggestSmartCategory(formalStatement);
-  const nextCode = `REQ-${String(state.requirements.length + 1).padStart(3, "0")}`;
+  const assistantDraft = state.assistantFormDraft ?? state.assistantReadyDraft;
+  const existingRequirement = assistantDraft?.requirementId
+    ? state.requirements.find(({ id }) => id === assistantDraft.requirementId)
+    : null;
+  const nextCode = existingRequirement?.requirement_code ?? `REQ-${String(state.requirements.length + 1).padStart(3, "0")}`;
   const payload = {
     organization_id: state.selectedOrganization.id,
     project_id: state.selectedProject.id,
@@ -1918,10 +2274,29 @@ async function handleSaveRequirement() {
     notes: state.templateValues.notes,
   };
 
-  const saved = await createRequirement(payload);
+  const saved = existingRequirement
+    ? await updateRequirement(existingRequirement.id, payload)
+    : await createRequirement(payload);
   await loadRequirements();
-  state.selectedRequirementId = saved.id;
-  state.notice = `${saved.requirement_code} saved to ${state.selectedProject.name}.`;
+  state.selectedRequirementId = "";
+  state.notice = `${saved.requirement_code} ${existingRequirement ? "updated" : "saved"} in ${state.selectedProject.name}.`;
+  state.noticeModule = "wizard";
+  if (assistantDraft) {
+    state.assistantLastRequirement = {
+      category: state.selectedCategory,
+      values: { ...state.templateValues },
+      formalStatement,
+      requirementId: saved.id,
+      requirementCode: saved.requirement_code,
+    };
+    state.assistantFormDraft = null;
+    state.assistantReadyDraft = null;
+    state.assistantInterview = null;
+    state.assistantMessages.push({
+      role: "assistant",
+      text: `${saved.requirement_code} was ${existingRequirement ? "updated" : "saved"}. The previous Save choice has been closed, so it cannot be saved twice. You can ask me to revise it later.`,
+    });
+  }
 }
 
 function handleEditRequirement(id) {
@@ -2071,11 +2446,28 @@ async function runWithUi(operation) {
   try {
     await operation();
   } catch (error) {
-    state.error = error.message ?? String(error);
+    const message = error.message ?? String(error);
+    if (!resetInvalidSession(message)) state.error = message;
   } finally {
     state.loading = false;
     render();
   }
+}
+
+function resetInvalidSession(message) {
+  if (!/jwt|token is malformed|invalid number of segments/i.test(message)) return false;
+  localStorage.removeItem("smart-s2d.supabase.session");
+  localStorage.removeItem("smart-s2d.supabase.session.v2");
+  state.session = null;
+  state.profile = null;
+  state.organizations = [];
+  state.projects = [];
+  state.requirements = [];
+  state.selectedOrganization = null;
+  state.selectedProject = null;
+  state.notice = "Your previous session was invalid. Please sign in again.";
+  state.error = "";
+  return true;
 }
 
 function requireAuthFields(values, fullNameRequired) {
