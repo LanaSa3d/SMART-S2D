@@ -17,8 +17,12 @@
 
     const next = theme === "light" ? "Dark" : "Light";
     document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
-      button.textContent = `${next} mode`;
+      const label = `Switch to ${next.toLowerCase()} mode`;
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
+      button.innerHTML = `<i data-lucide="${next === "Light" ? "sun" : "moon"}"></i>`;
     });
+    globalThis.lucide?.createIcons();
     const selector = document.querySelector("[data-theme-choice]");
     if (selector) selector.value = theme;
   }

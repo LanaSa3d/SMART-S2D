@@ -502,7 +502,7 @@ function readSession() {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const session = JSON.parse(raw);
-    if (!isJwt(session.access_token)) {
+    if (!isJwt(session.access_token) && !String(session.access_token ?? "").startsWith("local-")) {
       clearSession();
       return null;
     }

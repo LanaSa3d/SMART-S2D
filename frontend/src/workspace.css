@@ -1204,10 +1204,10 @@
 .assistant-page-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 16px; }
 .assistant-compose, .assistant-chat, .contact-faq, .contact-card { padding: 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: #112724d9; }
 .assistant-compose h3, .assistant-chat h3, .contact-faq h3, .contact-card h3 { margin: 0 0 8px; }
-.assistant-messages { display: grid; gap: 8px; max-height: 460px; overflow-y: auto; margin: 10px 0; }
+.assistant-messages { display: grid; grid-auto-rows: max-content; align-content: start; gap: 8px; max-height: 460px; overflow-y: auto; margin: 10px 0; }
 .assistant-page .assistant-chat { min-height: min(620px, calc(100vh - 260px)); display: flex; flex-direction: column; }
 .assistant-page .assistant-messages { flex: 1; min-height: 300px; }
-.assistant-message { max-width: 90%; margin: 0; padding: 10px 11px; border-radius: 8px; background: #1a3530; line-height: 1.45; font-size: 13px; }
+.assistant-message { width: fit-content; max-width: 90%; margin: 0; padding: 10px 11px; border-radius: 8px; background: #1a3530; line-height: 1.45; font-size: 13px; }
 .assistant-message.user { justify-self: end; background: #2b5748; }
 .assistant-message.requirement { max-width: 100%; border: 1px solid var(--green); background: #102923; font-size: 14px; }
 .assistant-message span { display: block; margin-bottom: 3px; color: var(--green); font-size: 10px; font-weight: 800; text-transform: uppercase; }
@@ -1236,6 +1236,21 @@
 [data-theme="light"] .workspace-shell :is(.requirement-category-group, .search-filters, .assistant-compose, .assistant-chat, .contact-faq, .contact-card, .file-drop, .candidate-card) { color: var(--ink); border-color: var(--line); background: #f8fdfaeb; }
 [data-theme="light"] .assistant-message { color: var(--ink); background: #e5f3eb; }
 [data-theme="light"] .assistant-message.user { background: #c7e9d6; }
+[data-theme="light"] .workspace-shell .icon-button {
+  color: #174b39;
+  border-color: #9ebcad;
+  background: rgba(255, 255, 255, 0.88);
+}
+[data-theme="light"] .workspace-shell .icon-button:hover {
+  color: #0c6b46;
+  border-color: #4d9474;
+  background: #eff9f3;
+}
+[data-theme="light"] .workspace-shell .icon-button.danger {
+  color: #9b3036;
+  border-color: #d3a1a4;
+  background: #fff7f6;
+}
 
 @media (max-width: 1180px) {
   .requirement-studio .template-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
