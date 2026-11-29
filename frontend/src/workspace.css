@@ -1102,7 +1102,14 @@
 
 .workspace-tour h2 { margin: 4px 0 8px; font-size: 19px; }
 .workspace-tour p:not(.eyebrow) { margin-bottom: 12px; color: var(--muted); line-height: 1.5; }
-.workspace-tour .pipeline-header button { min-height: 32px; }
+.workspace-tour .pipeline-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.workspace-tour .pipeline-header button {
+  flex: 0 0 36px;
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+}
 .workspace-tour-highlight { outline: 2px solid var(--green); outline-offset: 3px; scroll-margin-top: 130px; }
 [data-theme="light"] .workspace-tour { background: #f5fcf7; }
 @media (max-width: 520px) {

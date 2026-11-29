@@ -41,6 +41,7 @@ import {
   resetPassword,
   sendPasswordReset,
   validatePasswordReset,
+  verifyPasswordRecoveryToken,
   signInWithEmail,
   requestContactUpdate,
   updateDisplayName,
@@ -53,6 +54,7 @@ import {
 } from "./services/repository.mjs";
 
 const root = document.getElementById("root");
+const WORKSPACE_TOUR_STORAGE_PREFIX = "smart-s2d.workspace-tour.completed";
 
 const WORKSPACE_TOUR = [
   { title: "Set up your company", text: "Create a company or join one with a six-digit invite code.", target: ".workspace-companies" },
@@ -162,6 +164,7 @@ async function init() {
     if (state.session?.user) {
       state.profile = await ensureProfile(state.session.user);
       await loadWorkspace();
+      startFirstVisitTour();
     }
   } catch (error) {
     const message = error.message ?? String(error);
@@ -176,16 +179,29 @@ async function init() {
 async function initializePasswordRecovery() {
   const url = new URL(location.href);
   const fragment = new URLSearchParams(url.hash.slice(1));
-  const isRecovery = fragment.get("type") === "recovery";
+  const recoveryType = fragment.get("type") ?? url.searchParams.get("type");
+  const isRecovery = recoveryType === "recovery";
   const expired = fragment.get("error_code") === "otp_expired" || url.searchParams.get("error_code") === "otp_expired";
   if (!isRecovery && !expired) return false;
 
   url.hash = "";
   for (const key of ["error", "error_code", "error_description"]) url.searchParams.delete(key);
   history.replaceState(history.state, "", url);
-  const token = fragment.get("access_token");
+  let token = fragment.get("access_token") ?? url.searchParams.get("access_token");
+  const tokenHash = url.searchParams.get("token_hash") ?? fragment.get("token_hash");
   if (isRecovery && token && !expired) {
     try {
+      await validatePasswordReset(token);
+      state.recoveryAccessToken = token;
+      state.authMode = "resetPassword";
+      return true;
+    } catch {
+      // A rejected recovery token must not become a workspace session.
+    }
+  }
+  if (isRecovery && tokenHash && !expired) {
+    try {
+      token = await verifyPasswordRecoveryToken(tokenHash);
       await validatePasswordReset(token);
       state.recoveryAccessToken = token;
       state.authMode = "resetPassword";
@@ -197,6 +213,21 @@ async function initializePasswordRecovery() {
   state.authMode = "forgotPassword";
   state.error = "This email link is invalid or expired. Request a new reset link.";
   return true;
+}
+
+function workspaceTourStorageKey() {
+  return `${WORKSPACE_TOUR_STORAGE_PREFIX}.${state.session?.user?.id ?? "anonymous"}`;
+}
+
+function startFirstVisitTour() {
+  if (!state.session?.user?.id || localStorage.getItem(workspaceTourStorageKey())) return;
+  closeProject();
+  state.workspaceTourStep = 0;
+}
+
+function completeWorkspaceTour() {
+  if (state.session?.user?.id) localStorage.setItem(workspaceTourStorageKey(), "true");
+  state.workspaceTourStep = null;
 }
 
 async function loadWorkspace() {
@@ -250,6 +281,7 @@ function render() {
   if (!state.session) {
     root.innerHTML = renderAuth();
     bindAuthEvents();
+    globalThis.lucide?.createIcons?.({ attrs: { "stroke-width": 1.8 } });
     return;
   }
 
@@ -326,7 +358,7 @@ function renderAuthField(name, label, type, autocomplete, placeholder = "") {
         <input id="auth-${name}" name="${name}" type="${type}" autocomplete="${autocomplete}"
           ${placeholder ? `placeholder="${placeholder}"` : ""}
           aria-describedby="auth-${name}-error" required />
-        ${type === "password" ? `<button class="auth-reveal" type="button" aria-controls="auth-${name}">Show password</button>` : ""}
+        ${type === "password" ? `<button class="auth-reveal" type="button" aria-controls="auth-${name}" aria-label="Show password" title="Show password"><i data-lucide="eye" aria-hidden="true"></i></button>` : ""}
       </div>
       <span class="auth-field-error" id="auth-${name}-error"></span>
     </div>
@@ -355,7 +387,11 @@ function bindPasswordVisibility(form) {
       const field = document.getElementById(button.getAttribute("aria-controls"));
       const show = field.type === "password";
       field.type = show ? "text" : "password";
-      button.textContent = show ? "Hide password" : "Show password";
+      const label = show ? "Hide password" : "Show password";
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      button.innerHTML = `<i data-lucide="${show ? "eye-off" : "eye"}" aria-hidden="true"></i>`;
+      globalThis.lucide?.createIcons?.({ attrs: { "stroke-width": 1.8 } });
     });
   }
 }
@@ -411,12 +447,15 @@ function bindPasswordRecovery(form) {
         state.recoveryAccessToken = "";
         showAuthMode("signIn", "", "Password updated. Sign in with your new password.");
       } else {
-        await sendPasswordReset(email.value.trim(), new URL("/", location.origin).href);
+        const redirectUrl = new URL(location.pathname, location.origin);
+        redirectUrl.search = "";
+        redirectUrl.hash = "";
+        await sendPasswordReset(email.value.trim(), redirectUrl.href);
         status.textContent = "If an account exists for this email, you’ll receive a reset link shortly.";
       }
     } catch (error) {
       status.textContent = "";
-      feedback.textContent = password ? error.message : "Could not send a reset link right now. Please try again later.";
+      feedback.textContent = error.message || "Could not complete the password reset. Please try again.";
     } finally {
       state.loading = false;
       submit.removeAttribute("aria-disabled");
@@ -1758,7 +1797,7 @@ async function handleAction(event) {
 
   if (["start-workspace-tour", "previous-tour-step", "next-tour-step", "end-workspace-tour", "tour-open-requirements"].includes(action)) {
     if (action === "end-workspace-tour" || action === "tour-open-requirements") {
-      state.workspaceTourStep = null;
+      completeWorkspaceTour();
       if (action === "tour-open-requirements" && state.selectedProject) state.activeModule = "requirements";
       render();
       root.querySelector(action === "end-workspace-tour" ? ".workspace-tour-trigger" : '[data-module="requirements"]')?.focus();
@@ -1925,6 +1964,7 @@ async function handleSignIn(values) {
     state.profile = await ensureProfile(state.session.user, values.fullName);
   }
   await loadWorkspace();
+  startFirstVisitTour();
   state.notice = "Signed in.";
 }
 
@@ -1935,6 +1975,7 @@ async function handleSignUp(values) {
   if (state.session?.user) {
     state.profile = await ensureProfile(state.session.user, values.fullName);
     await loadWorkspace();
+    startFirstVisitTour();
     state.notice = "Account created.";
   } else {
     state.notice = "Check your email for a confirmation link, then return here to sign in.";

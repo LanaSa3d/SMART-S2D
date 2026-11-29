@@ -218,7 +218,15 @@ function createSupabaseRestClient(config) {
           headers: { ...authHeaders(config.supabaseAnonKey), "Content-Type": "application/json" },
           body: JSON.stringify({ email }),
         });
-        return { error: response.ok ? null : { message: "Could not send a reset link right now. Please try again later." } };
+        if (response.ok) return { error: null };
+        return { error: await readError(response) };
+      },
+
+      async verifyRecoveryToken(tokenHash) {
+        return authRequest(baseUrl, config.supabaseAnonKey, "/auth/v1/verify", {
+          method: "POST",
+          body: { token_hash: tokenHash, type: "recovery" },
+        });
       },
 
       async getRecoveryUser(accessToken) {

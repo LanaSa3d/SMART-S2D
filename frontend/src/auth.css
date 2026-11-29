@@ -144,16 +144,23 @@
 }
 
 .auth-input input[aria-invalid="true"] { border-color: #fa9d9d; }
-.auth-input:has(.auth-reveal) input { padding-inline-end: 120px; }
+.auth-input:has(.auth-reveal) input { padding-inline-end: 52px; }
 .auth-input input::-ms-reveal { display: none; }
 
 .auth-reveal {
   position: absolute;
-  min-width: 56px;
-  inset-inline-end: 4px;
-  inset-block-start: 3px;
-  padding-inline: 10px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  min-width: 42px;
+  min-height: 42px;
+  inset-inline-end: 5px;
+  inset-block-start: 50%;
+  padding: 0;
+  transform: translateY(-50%);
 }
+
+.auth-reveal svg { width: 20px; height: 20px; pointer-events: none; }
 
 .auth-screen button:focus-visible {
   outline: 2px solid var(--auth-accent);
