@@ -244,7 +244,7 @@ language sql
 security definer
 set search_path = public
 as $$
-  select public.current_org_role(org_id) in ('Admin', 'Project Manager');
+  select public.current_org_role(org_id) = 'Admin';
 $$;
 
 create or replace function public.can_manage_projects(org_id uuid)
@@ -421,7 +421,7 @@ create policy "members update organizations" on public.organizations
 
 drop policy if exists "managers delete organizations" on public.organizations;
 create policy "managers delete organizations" on public.organizations
-  for delete using (public.can_manage_organization(id));
+  for delete using (public.current_org_role(id) = 'Admin');
 
 drop policy if exists "members read memberships" on public.organization_members;
 create policy "members read memberships" on public.organization_members
@@ -453,12 +453,12 @@ create policy "members create projects" on public.projects
 
 drop policy if exists "members update projects" on public.projects;
 create policy "members update projects" on public.projects
-  for update using (public.can_manage_projects(organization_id) or created_by = auth.uid())
-  with check (public.can_manage_projects(organization_id) or created_by = auth.uid());
+  for update using (public.can_manage_projects(organization_id))
+  with check (public.can_manage_projects(organization_id));
 
 drop policy if exists "members delete projects" on public.projects;
 create policy "members delete projects" on public.projects
-  for delete using (public.can_manage_projects(organization_id) or created_by = auth.uid());
+  for delete using (public.can_manage_projects(organization_id));
 
 drop policy if exists "authenticated read taxonomy subjects" on public.taxonomy_subjects;
 create policy "authenticated read taxonomy subjects" on public.taxonomy_subjects
@@ -474,16 +474,28 @@ create policy "members read requirements" on public.requirements
 
 drop policy if exists "members create requirements" on public.requirements;
 create policy "members create requirements" on public.requirements
-  for insert with check (public.is_org_member(organization_id) and created_by = auth.uid());
+  for insert with check (
+    public.is_org_member(organization_id)
+    and created_by = auth.uid()
+  );
 
 drop policy if exists "members update requirements" on public.requirements;
 create policy "members update requirements" on public.requirements
-  for update using (public.can_review_requirements(organization_id) or created_by = auth.uid())
-  with check (public.can_review_requirements(organization_id) or created_by = auth.uid());
+  for update using (
+    public.current_org_role(organization_id) in ('Admin', 'Project Manager', 'Analyst')
+    or (public.current_org_role(organization_id) = 'Software User' and created_by = auth.uid())
+  )
+  with check (
+    public.current_org_role(organization_id) in ('Admin', 'Project Manager', 'Analyst')
+    or (public.current_org_role(organization_id) = 'Software User' and created_by = auth.uid())
+  );
 
 drop policy if exists "members delete requirements" on public.requirements;
 create policy "members delete requirements" on public.requirements
-  for delete using (public.can_review_requirements(organization_id) or created_by = auth.uid());
+  for delete using (
+    public.current_org_role(organization_id) in ('Admin', 'Project Manager', 'Analyst')
+    or (public.current_org_role(organization_id) = 'Software User' and created_by = auth.uid())
+  );
 
 drop policy if exists "members manage versions" on public.requirement_versions;
 create policy "members manage versions" on public.requirement_versions

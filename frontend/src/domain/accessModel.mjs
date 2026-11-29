@@ -1,5 +1,5 @@
 const MANAGEMENT_ROLES = new Set(["Admin", "Project Manager"]);
-const REQUIREMENT_REVIEW_ROLES = new Set(["Admin", "Project Manager", "Analyst"]);
+const REQUIREMENT_MANAGEMENT_ROLES = new Set(["Admin", "Project Manager", "Analyst"]);
 
 export function generateInviteCode(random = Math.random) {
   return String(Math.floor(random() * 1_000_000)).padStart(6, "0").slice(0, 6);
@@ -13,8 +13,12 @@ export function canManageOrganization(role) {
   return MANAGEMENT_ROLES.has(role);
 }
 
+export function canDeleteOrganization(role) {
+  return role === "Admin";
+}
+
 export function canManageUsers(role) {
-  return MANAGEMENT_ROLES.has(role);
+  return role === "Admin";
 }
 
 export function canCreateProject(role) {
@@ -22,17 +26,21 @@ export function canCreateProject(role) {
 }
 
 export function canManageProject(role, project, userId) {
-  return MANAGEMENT_ROLES.has(role) || project?.created_by === userId;
+  return MANAGEMENT_ROLES.has(role);
 }
 
 export function canManageRequirements(role) {
-  return REQUIREMENT_REVIEW_ROLES.has(role);
+  return ["Admin", "Project Manager", "Analyst", "Software User"].includes(role);
 }
 
 export function canEditRequirement(role, requirement, userId) {
-  return canManageRequirements(role) || requirement?.created_by === userId;
+  return REQUIREMENT_MANAGEMENT_ROLES.has(role) || (role === "Software User" && requirement?.created_by === userId);
+}
+
+export function canDeleteRequirement(role, requirement, userId) {
+  return canEditRequirement(role, requirement, userId);
 }
 
 export function canViewRequirement(role, requirement, userId) {
-  return canManageRequirements(role) || requirement?.created_by === userId;
+  return ["Admin", "Project Manager", "Analyst", "Software User"].includes(role);
 }

@@ -214,6 +214,16 @@ export async function addOrganizationMemberByEmail(organizationId, email, role) 
   return data;
 }
 
+export async function removeOrganizationMember(organizationId, membershipId) {
+  const client = getSupabaseClient();
+  const { error } = await client
+    .from("organization_members")
+    .delete()
+    .eq("organization_id", organizationId)
+    .eq("id", membershipId);
+  throwIfError(error);
+}
+
 export async function listProjects(organizationId) {
   const client = getSupabaseClient();
   const { data, error } = await client

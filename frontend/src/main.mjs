@@ -1,10 +1,14 @@
 import { getAppConfig, hasSupabaseConfig } from "./config.mjs";
 import {
   canCreateProject,
+  canDeleteOrganization,
+  canDeleteRequirement,
   canEditRequirement,
+  canManageRequirements,
   canManageOrganization,
   canManageProject,
   canManageUsers,
+  canViewRequirement,
   normalizeInviteCode,
 } from "./domain/accessModel.mjs";
 import { buildDashboardSummary, filterRequirements } from "./domain/dashboardModel.mjs";
@@ -38,6 +42,7 @@ import {
   listProjects,
   listRequirements,
   regenerateOrganizationInviteCode,
+  removeOrganizationMember,
   resetPassword,
   sendPasswordReset,
   validatePasswordReset,
@@ -264,7 +269,13 @@ async function loadRequirements() {
     return;
   }
 
-  state.requirements = await listRequirements(state.selectedProject.id);
+  const requirements = await listRequirements(state.selectedProject.id);
+  state.requirements = requirements.filter((requirement) =>
+    canViewRequirement(state.selectedOrganization?.role, requirement, state.session?.user?.id));
+}
+
+function canAccessModule(module) {
+  return Boolean(state.selectedOrganization?.role);
 }
 
 function render() {
@@ -294,7 +305,7 @@ function render() {
         ${state.selectedProject ? renderProjectModule() : renderWorkspaceDashboard()}
       </main>
       ${renderWorkspaceTour()}
-      ${state.selectedProject ? renderAssistantDock() : ""}
+      ${state.selectedProject && canManageRequirements(state.selectedOrganization?.role) ? renderAssistantDock() : ""}
     </div>
   `;
   bindEvents();
@@ -577,7 +588,7 @@ function renderWorkspaceHeader() {
 
       <nav class="module-nav" aria-label="Workspace navigation">
         <button class="${!projectOpen ? "active" : ""}" data-action="go-workspace" ${projectOpen ? "" : 'aria-current="page"'}>Workspace</button>
-        ${MODULES.map(
+        ${MODULES.filter(([id]) => canAccessModule(id)).map(
           ([id, label]) => `
             <button class="${state.activeModule === id && projectOpen ? "active" : ""}" data-action="set-module" data-module="${id}" ${projectOpen ? "" : "disabled"} ${projectOpen && state.activeModule === id ? 'aria-current="page"' : ""}>
               ${label}
@@ -739,7 +750,7 @@ function renderWorkspaceDashboard() {
               ${
                 canManageOrg
                   ? renderOrganizationManagement()
-                  : `<p class="muted">Managers control invite codes and membership. You can work only inside companies you created or joined.</p>`
+                  : `<p class="muted">Only Admins control company details, invite codes, and membership. Use the project areas available to your assigned role.</p>`
               }
             </article>`
           : ""
@@ -779,10 +790,10 @@ function renderOrganizationCard(organization) {
         <button class="tiny-button" data-action="select-organization" data-id="${organization.id}" type="button">Open</button>
         ${
           canManageOrganization(organization.role)
-            ? `<button class="tiny-button" data-action="update-organization" data-id="${organization.id}" type="button">Update</button>
-               <button class="tiny-button danger" data-action="delete-organization" data-id="${organization.id}" type="button">Delete</button>`
+            ? `<button class="tiny-button" data-action="update-organization" data-id="${organization.id}" type="button">Update</button>`
             : ""
         }
+        ${canDeleteOrganization(organization.role) ? `<button class="tiny-button danger" data-action="delete-organization" data-id="${organization.id}" type="button">Delete</button>` : ""}
       </div>
     </article>
   `;
@@ -809,6 +820,7 @@ function renderProjectCard(project) {
 }
 
 function renderOrganizationManagement() {
+  const canManageMembers = canManageUsers(state.selectedOrganization?.role);
   return `
     <div class="management-grid">
       <form class="stack-form">
@@ -821,18 +833,33 @@ function renderOrganizationManagement() {
         <strong>${escapeHtml(state.selectedOrganization.invite_code ?? "------")}</strong>
         <button class="secondary-button" data-action="regenerate-invite-code" type="button">Generate new code</button>
       </div>
-      <form class="stack-form">
-        <input data-form-field="memberEmail" type="email" placeholder="Member email" />
-        <select data-form-field="memberRole">
-          ${["Project Manager", "Analyst", "Software User"].map((role) => `<option>${role}</option>`).join("")}
-        </select>
+      ${canManageMembers ? `<form class="stack-form">
+        <label class="field"><span>Member email</span><input data-form-field="memberEmail" type="email" placeholder="name@example.com" /></label>
+        <label class="field"><span>Role</span><select data-form-field="memberRole">
+          ${["Analyst", "Software User", "Project Manager"].map((role) => `<option>${role}</option>`).join("")}
+        </select></label>
+        <p class="muted member-access-note">Analysts and Software Users manage their requirements. Only Project Managers receive project controls.</p>
         <button class="secondary-button" data-action="add-member" type="button">Add member</button>
       </form>
-      <div class="member-list">
-        ${state.organizationMembers.map((member) => `<div class="signal-row"><span>${escapeHtml(member.full_name || member.email)}</span><strong>${escapeHtml(member.role)}</strong></div>`).join("") || `<p class="muted">No members loaded.</p>`}
-      </div>
+      <div class="member-list" aria-labelledby="company-members-title">
+        <div class="member-list-heading"><h3 id="company-members-title">Company members</h3><span class="count-pill">${state.organizationMembers.length}</span></div>
+        ${state.organizationMembers.map(renderOrganizationMember).join("") || `<p class="muted">No members loaded.</p>`}
+      </div>` : '<p class="muted member-access-note">Only Admins can add or remove company members.</p>'}
     </div>
   `;
+}
+
+function renderOrganizationMember(member) {
+  const currentUser = member.user_id === state.session?.user?.id;
+  const name = member.full_name || member.email || "Company member";
+  return `<div class="company-member-row">
+    <div class="company-member-identity">
+      <strong>${escapeHtml(name)}${currentUser ? ' <span class="member-you">You</span>' : ""}</strong>
+      ${member.email && member.email !== name ? `<span>${escapeHtml(member.email)}</span>` : ""}
+    </div>
+    <span class="role-chip">${escapeHtml(member.role)}</span>
+    ${currentUser ? "" : `<button class="icon-button danger" type="button" data-action="remove-member" data-id="${escapeHtml(member.id)}" aria-label="Remove ${escapeHtml(name)} from company" title="Remove member"><i data-lucide="user-minus"></i></button>`}
+  </div>`;
 }
 
 function renderProjectModule() {
@@ -859,7 +886,7 @@ function renderDashboard() {
           <p class="eyebrow">${escapeHtml(state.selectedOrganization?.name ?? "Project dashboard")}</p>
           <h2 id="pipeline-title">Requirements pipeline</h2>
         </div>
-        <button class="primary-button" type="button" data-action="set-module" data-module="wizard">+ New requirement</button>
+        ${canManageRequirements(state.selectedOrganization?.role) ? '<button class="primary-button" type="button" data-action="set-module" data-module="wizard">+ New requirement</button>' : ""}
       </div>
 
       <div class="pipeline-summary">
@@ -1035,7 +1062,7 @@ function renderRequirements() {
         </div>
         <div class="button-row">
           <span class="count-pill">${state.requirements.length} total</span>
-          <button class="primary-button" type="button" data-action="set-module" data-module="wizard">+ New requirement</button>
+          ${canManageRequirements(state.selectedOrganization?.role) ? '<button class="primary-button" type="button" data-action="set-module" data-module="wizard">+ New requirement</button>' : ""}
         </div>
       </div>
       ${state.requirements.length
@@ -1055,6 +1082,7 @@ function renderRequirements() {
 function renderRepositoryRequirementRow(requirement) {
   const selected = state.selectedRequirementId === requirement.id;
   const canEdit = canEditRequirement(state.selectedOrganization?.role, requirement, state.session?.user?.id);
+  const canDelete = canDeleteRequirement(state.selectedOrganization?.role, requirement, state.session?.user?.id);
   const id = escapeHtml(requirement.id);
   return `<tr class="${selected ? "is-selected" : ""}">
     <td><span class="requirement-code">${escapeHtml(requirement.requirement_code)}</span></td>
@@ -1064,8 +1092,8 @@ function renderRepositoryRequirementRow(requirement) {
     <td><span class="status-badge" data-status="${escapeHtml(requirement.status)}">${escapeHtml(displayStatusName(requirement.status))}</span></td>
     <td><div class="requirement-icon-actions">
       <button type="button" class="icon-button" data-action="${selected ? "close-library-requirement" : "select-requirement"}" data-id="${id}" title="${selected ? "Close details" : "View requirement"}" aria-label="${selected ? "Close details" : "View requirement"}"><i data-lucide="${selected ? "x" : "eye"}"></i></button>
-      ${canEdit ? `<button type="button" class="icon-button" data-action="edit-requirement" data-id="${id}" title="Edit requirement" aria-label="Edit requirement"><i data-lucide="pencil"></i></button>
-      <button type="button" class="icon-button danger" data-action="delete-requirement" data-id="${id}" title="Delete requirement" aria-label="Delete requirement"><i data-lucide="trash-2"></i></button>` : ""}
+      ${canEdit ? `<button type="button" class="icon-button" data-action="edit-requirement" data-id="${id}" title="Edit requirement" aria-label="Edit requirement"><i data-lucide="pencil"></i></button>` : ""}
+      ${canDelete ? `<button type="button" class="icon-button danger" data-action="delete-requirement" data-id="${id}" title="Delete requirement" aria-label="Delete requirement"><i data-lucide="trash-2"></i></button>` : ""}
     </div></td>
   </tr>`;
 }
@@ -1142,6 +1170,7 @@ function renderSearchResults(results) {
 function renderSearchResult(requirement) {
   const selected = state.selectedRequirementId === requirement.id;
   const canEdit = canEditRequirement(state.selectedOrganization?.role, requirement, state.session?.user?.id);
+  const canDelete = canDeleteRequirement(state.selectedOrganization?.role, requirement, state.session?.user?.id);
   const id = escapeHtml(requirement.id);
   return `
     <li class="requirement-library-item ${selected ? "is-open" : ""}">
@@ -1158,8 +1187,8 @@ function renderSearchResult(requirement) {
         </div>
         <div class="requirement-icon-actions requirement-actions">
           <button class="icon-button" type="button" aria-expanded="${selected}" data-action="${selected ? "close-library-requirement" : "select-requirement"}" data-id="${id}" aria-label="${selected ? "Close requirement" : "View requirement"}" title="${selected ? "Close requirement" : "View requirement"}"><i data-lucide="${selected ? "x" : "eye"}"></i></button>
-          ${canEdit ? `<button class="icon-button" type="button" data-action="edit-requirement" data-id="${id}" aria-label="Edit requirement" title="Edit requirement"><i data-lucide="pencil"></i></button>
-            <button class="icon-button danger" type="button" data-action="delete-requirement" data-id="${id}" aria-label="Delete requirement" title="Delete requirement"><i data-lucide="trash-2"></i></button>` : ""}
+          ${canEdit ? `<button class="icon-button" type="button" data-action="edit-requirement" data-id="${id}" aria-label="Edit requirement" title="Edit requirement"><i data-lucide="pencil"></i></button>` : ""}
+          ${canDelete ? `<button class="icon-button danger" type="button" data-action="delete-requirement" data-id="${id}" aria-label="Delete requirement" title="Delete requirement"><i data-lucide="trash-2"></i></button>` : ""}
         </div>
       </div>
       ${selected ? renderSelectedRequirement() : ""}
@@ -1903,11 +1932,18 @@ async function handleAction(event) {
     if (!requirement || !globalThis.confirm(`This action will permanently delete ${requirement.requirement_code}: ${requirement.title}. Are you sure you want to continue?`)) return;
   }
 
+  if (action === "remove-member") {
+    const member = state.organizationMembers.find((item) => item.id === element.dataset.id);
+    const name = member?.full_name || member?.email || "this member";
+    if (!member || !globalThis.confirm(`Remove ${name} from ${state.selectedOrganization?.name}? They will lose access to its projects and requirements.`)) return;
+  }
+
   await runWithUi(async () => {
     if (action === "sign-out") await handleSignOut();
     if (action === "refresh") await refreshAll();
     if (action === "go-workspace") closeProject();
     if (action === "set-module") {
+      if (!canAccessModule(element.dataset.module)) throw new Error("Your role does not have access to this area.");
       state.activeModule = element.dataset.module;
       state.notice = "";
       state.noticeModule = "";
@@ -1923,6 +1959,7 @@ async function handleAction(event) {
     if (action === "cancel-project-update") state.editingProjectId = "";
     if (action === "delete-project") await handleDeleteProject(element.dataset.id);
     if (action === "regenerate-invite-code") await handleRegenerateInviteCode();
+    if (action === "remove-member") await handleRemoveMember(element.dataset.id);
     if (action === "set-source") {
       state.importSource = element.dataset.source;
       state.templateValues = { ...state.templateValues, sourceType: state.importSource };
@@ -2042,8 +2079,8 @@ async function handleUpdateSelectedOrganization(formValues) {
 async function handleDeleteOrganization(id) {
   const organization = state.organizations.find((item) => item.id === id);
   if (!organization) return;
-  if (!canManageOrganization(organization.role)) {
-    throw new Error("Only company managers can delete companies.");
+  if (!canDeleteOrganization(organization.role)) {
+    throw new Error("Only Admins can delete companies.");
   }
   await deleteOrganization(organization);
   state.selectedOrganization = null;
@@ -2074,10 +2111,21 @@ async function handleAddMember(formValues) {
   await addOrganizationMemberByEmail(
     state.selectedOrganization.id,
     formValues.memberEmail,
-    formValues.memberRole || "Software User",
+    formValues.memberRole || "Analyst",
   );
   await loadProjects();
-  state.notice = `${formValues.memberEmail} added as ${formValues.memberRole}.`;
+  state.notice = `${formValues.memberEmail} added as ${formValues.memberRole || "Analyst"}.`;
+}
+
+async function handleRemoveMember(membershipId) {
+  if (!state.selectedOrganization) throw new Error("Select a company first.");
+  if (!canManageUsers(state.selectedOrganization.role)) throw new Error("Only company administrators can remove members.");
+  const member = state.organizationMembers.find((item) => item.id === membershipId);
+  if (!member) throw new Error("Company member not found.");
+  if (member.user_id === state.session?.user?.id) throw new Error("You cannot remove your own administrator membership.");
+  await removeOrganizationMember(state.selectedOrganization.id, membershipId);
+  await loadProjects();
+  state.notice = `${member.full_name || member.email || "Member"} removed from the company.`;
 }
 
 async function handleCreateProject(formValues) {
@@ -2277,6 +2325,9 @@ async function handleSaveRequirement() {
   if (!state.selectedOrganization || !state.selectedProject) {
     throw new Error("Select a company and project before saving requirements.");
   }
+  if (!canManageRequirements(state.selectedOrganization.role)) {
+    throw new Error("Your role can view requirements but cannot create or update them.");
+  }
 
   const missing = getMissingTemplateFields(state.templateValues);
   if (missing.length) throw new Error(`Complete these fields before saving: ${missing.join(", ")}.`);
@@ -2288,6 +2339,9 @@ async function handleSaveRequirement() {
   const existingRequirement = assistantDraft?.requirementId
     ? state.requirements.find(({ id }) => id === assistantDraft.requirementId)
     : null;
+  if (existingRequirement && !canEditRequirement(state.selectedOrganization.role, existingRequirement, state.session?.user?.id)) {
+    throw new Error("You can update only requirements that you created.");
+  }
   const nextCode = existingRequirement?.requirement_code ?? `REQ-${String(state.requirements.length + 1).padStart(3, "0")}`;
   const payload = {
     organization_id: state.selectedOrganization.id,
@@ -2402,7 +2456,7 @@ async function handleSaveRequirementEdits(id) {
 async function handleDeleteRequirement(id) {
   const requirement = state.requirements.find((item) => item.id === id);
   if (!requirement) return;
-  if (!canEditRequirement(state.selectedOrganization?.role, requirement, state.session?.user?.id)) {
+  if (!canDeleteRequirement(state.selectedOrganization?.role, requirement, state.session?.user?.id)) {
     throw new Error("You do not have permission to delete this requirement.");
   }
   await deleteRequirement(requirement);

@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 
 import {
   canCreateProject,
+  canDeleteOrganization,
+  canDeleteRequirement,
   canManageOrganization,
   canManageRequirements,
   canManageUsers,
@@ -19,12 +21,14 @@ describe("role based organization access", () => {
     assert.equal(normalizeInviteCode(" 123-456 "), "123456");
   });
 
-  it("keeps organization and user management with admins and project managers", () => {
+  it("reserves company deletion and membership for admins", () => {
     assert.equal(canManageOrganization("Admin"), true);
     assert.equal(canManageOrganization("Project Manager"), true);
+    assert.equal(canDeleteOrganization("Admin"), true);
+    assert.equal(canDeleteOrganization("Project Manager"), false);
     assert.equal(canManageOrganization("Analyst"), false);
     assert.equal(canManageUsers("Admin"), true);
-    assert.equal(canManageUsers("Project Manager"), true);
+    assert.equal(canManageUsers("Project Manager"), false);
     assert.equal(canManageUsers("Software User"), false);
   });
 
@@ -33,14 +37,16 @@ describe("role based organization access", () => {
     assert.equal(canCreateProject("Analyst"), false);
     assert.equal(canCreateProject("Project Manager"), true);
     assert.equal(canCreateProject("Admin"), true);
+    assert.equal(canDeleteRequirement("Analyst", { created_by: "user-1" }, "user-1"), true);
+    assert.equal(canDeleteRequirement("Analyst", { created_by: "user-2" }, "user-1"), true);
   });
 
-  it("limits software users to their own requirements", () => {
+  it("lets software users view all requirements but change only their own", () => {
     const ownRequirement = { created_by: "user-1" };
     const otherRequirement = { created_by: "user-2" };
 
     assert.equal(canViewRequirement("Software User", ownRequirement, "user-1"), true);
-    assert.equal(canViewRequirement("Software User", otherRequirement, "user-1"), false);
+    assert.equal(canViewRequirement("Software User", otherRequirement, "user-1"), true);
     assert.equal(canViewRequirement("Analyst", otherRequirement, "user-1"), true);
   });
 });
