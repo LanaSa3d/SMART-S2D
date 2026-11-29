@@ -29,6 +29,27 @@ test("creates concise capability names instead of copying sentence fragments", (
   assert.equal(buildRequirementDraft("Users can search requirements by status.").values.specificSubjectName, "requirement search and filtering");
 });
 
+test("removes actor and modal wording from commerce capability names", () => {
+  const draft = buildRequirementDraft("The customer shall be able to add products in the shopping cart.");
+  assert.equal(draft.values.specificSubjectName, "shopping cart management");
+  assert.equal(draft.values.specificSubjectStatement, "allow customer to add products in the shopping cart");
+  assert.equal(draft.values.specificSubjectModel, "shopping cart transaction model");
+});
+
+test("creates semantic names across common and unfamiliar topics", () => {
+  const examples = [
+    ["Administrators can reset forgotten passwords.", "password recovery"],
+    ["Managers shall create and update projects.", "project management"],
+    ["The system shall generate monthly sales reports.", "report generation"],
+    ["Users can upload identity documents.", "file upload"],
+    ["The software shall send appointment reminders.", "appointment reminders delivery"],
+    ["Analysts can calculate the project completion percentage.", "project completion percentage calculation"],
+  ];
+  for (const [statement, expected] of examples) {
+    assert.equal(buildRequirementDraft(statement).values.specificSubjectName, expected, statement);
+  }
+});
+
 test("rewrites an informal user need as a clear software action", () => {
   const draft = buildRequirementDraft("The customer can search in the search bar.");
   assert.equal(draft.values.specificSubjectStatement, "allow customer to search using the search bar");

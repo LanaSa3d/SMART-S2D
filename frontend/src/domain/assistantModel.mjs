@@ -80,6 +80,29 @@ export function getMissingTemplateFields(values) {
 function deriveSubjectName(statement) {
   const text = String(statement ?? "");
   if (/authenticat|credential|login/i.test(text)) return "user authentication";
+  if (/reset|recover|forgot.*password|password.*reset/i.test(text)) return "password recovery";
+  if (/role|permission|authoriz|access control/i.test(text)) return "access control management";
+  if (/shopping cart|\bcart\b/i.test(text)) return "shopping cart management";
+  if (/product catalog|\bcatalog\b/i.test(text)) return "product catalog management";
+  if (/(?:create|add|update|edit|delete|remove|manage).*product/i.test(text)) return "product management";
+  if (/checkout/i.test(text)) return "order checkout";
+  if (/\b(place|submit|create)\b.*\border\b|\border\b.*\b(place|submit|create)\b/i.test(text)) return "order placement";
+  if (/(?:track|view|display|update).*order/i.test(text)) return "order tracking";
+  if (/payment|pay for|billing/i.test(text)) return "payment processing";
+  if (/register|sign up|create.*account/i.test(text)) return "account registration";
+  if (/profile/i.test(text)) return "user profile management";
+  if (/wishlist|wish list/i.test(text)) return "wishlist management";
+  if (/notif|alert/i.test(text)) return "user notifications";
+  if (/upload.*(?:file|document|image)|(?:file|document|image).*upload/i.test(text)) return "file upload";
+  if (/download.*(?:file|document|report)|(?:file|document|report).*download/i.test(text)) return "file download";
+  if (/backup|restore|recovery/i.test(text)) return "data backup and recovery";
+  if (/audit|activity log|event log/i.test(text)) return "activity auditing";
+  if (/api|integration|external system|webhook/i.test(text)) return "system integration";
+  if (/encrypt|encryption|secure.*data/i.test(text)) return "data protection";
+  if (/session|log out|logout/i.test(text)) return "session management";
+  if (/language|localization|translation/i.test(text)) return "language localization";
+  if (/accessibility|screen reader|keyboard navigation/i.test(text)) return "interface accessibility";
+  if (/performance|response time|latency/i.test(text)) return "system performance";
   if (/search|filter|find/i.test(text)) {
     if (/requirement|specification/i.test(text)) return "requirement search and filtering";
     if (/product|item|catalog/i.test(text)) return "product search and filtering";
@@ -87,20 +110,53 @@ function deriveSubjectName(statement) {
   }
   if (/(?:requirement|specification).*(?:status|state)|(?:status|state).*(?:requirement|specification)/i.test(text)) return "requirement status display";
   if (/dashboard/i.test(text)) return "dashboard presentation";
-  if (/import/i.test(text)) return "requirement import";
-  if (/export|report/i.test(text)) return "requirement reporting and export";
+  if (/import.*requirement|requirement.*import/i.test(text)) return "requirement import";
+  if (/(?:export|report).*requirement|requirement.*(?:export|report)/i.test(text)) return "requirement reporting and export";
+  if (/report/i.test(text)) return "report generation";
+  if (/export/i.test(text)) return "data export";
+  if (/approve|reject|review.*requirement/i.test(text)) return "requirement review and approval";
+  if (/version.*requirement|requirement.*version/i.test(text)) return "requirement version management";
   if (/(?:create|update|edit|delete|manage).*requirement/i.test(text)) return "requirement management";
-  return text
-    .replace(/^(allow|enable|provide|display|store|retrieve|verify|authenticate|manage|create|update|delete|export|import)\s+/i, "")
-    .split(/\b(?:to|using|through|according|with|for|by)\b/i)[0]
+  if (/(?:create|update|edit|delete|manage).*project/i.test(text)) return "project management";
+  if (/(?:create|update|edit|delete|manage).*user/i.test(text)) return "user account management";
+  return deriveGenericCapability(text);
+}
+
+function deriveGenericCapability(text) {
+  const actionText = String(text ?? "")
+    .replace(/^(?:allow|enable)\s+.+?\s+to\s+/i, "")
+    .replace(/^(?:the\s+)?[a-z][a-z -]*?\s+(?:shall|should|must|can)(?:\s+be\s+able\s+to)?\s+/i, "")
+    .replace(/^(?:the\s+)?(?:software|system|application)\s+(?:shall|should|must)\s+/i, "")
+    .trim();
+  const match = actionText.match(/^([a-z]+)\s+(.+)$/i);
+  if (!match) return cleanCapabilityObject(actionText) || "software capability";
+  const verb = match[1].toLowerCase();
+  const object = cleanCapabilityObject(match[2]);
+  if (!object) return "software capability";
+  const actionNouns = {
+    add: "addition", remove: "removal", delete: "removal", create: "creation", register: "registration",
+    update: "maintenance", edit: "maintenance", manage: "management", display: "presentation", show: "presentation",
+    view: "presentation", store: "storage", save: "storage", retrieve: "retrieval", load: "retrieval",
+    send: "delivery", notify: "notification", generate: "generation", calculate: "calculation", track: "tracking",
+    validate: "validation", verify: "verification", submit: "submission", select: "selection", schedule: "scheduling",
+    upload: "upload", download: "download", print: "printing", sort: "sorting", compare: "comparison",
+  };
+  const noun = actionNouns[verb];
+  return noun ? `${object} ${noun}` : `${object} ${verb}`;
+}
+
+function cleanCapabilityObject(value) {
+  return String(value ?? "")
+    .split(/\b(?:when|if|so that|using|through|according|with|for|by|in|into|from|to)\b/i)[0]
     .replace(/^(?:the|a|an)\s+/i, "")
-    .split(/\s+/).filter(Boolean).slice(0, 5).join(" ") || "software capability";
+    .replace(/[.;,]+$/, "")
+    .split(/\s+/).filter(Boolean).slice(0, 5).join(" ");
 }
 
 function normalizeRequirementAction(statement) {
   return String(statement ?? "")
     .replace(/^(?:the\s+)?(.+?)\s+(?:needs?|wants?)\s+to\s+/i, "allow $1 to ")
-    .replace(/^(?:the\s+)?(.+?)\s+(?:can|should be able to)\s+/i, "allow $1 to ")
+    .replace(/^(?:the\s+)?(.+?)\s+(?:can|shall|should|must)(?:\s+be\s+able\s+to)?\s+/i, "allow $1 to ")
     .replace(/\bin the search bar\b/i, "using the search bar")
     .replace(/\s+/g, " ")
     .trim();
@@ -109,6 +165,8 @@ function normalizeRequirementAction(statement) {
 function inferSubjectModel(category, statement) {
   const text = String(statement ?? "").toLowerCase();
   if (/authenticat|credential|login|permission|access/.test(text)) return "role-based access control model";
+  if (/shopping cart|\bcart\b/.test(text)) return "shopping cart transaction model";
+  if (/checkout|order|payment|billing/.test(text)) return "order processing model";
   if (/search|filter|find|retrieve/.test(text)) return "search and filtering model";
   if (category === "Data requirements") return "structured data management model";
   if (category === "User interface requirements") return "guided user interaction model";
