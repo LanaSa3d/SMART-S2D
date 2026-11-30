@@ -249,10 +249,10 @@ function createSupabaseRestClient(config) {
         return { error: await readError(response) };
       },
 
-      async verifyRecoveryToken(tokenHash) {
+      async verifyRecoveryToken(tokenValue, tokenField = "token_hash") {
         return authRequest(baseUrl, config.supabaseAnonKey, "/auth/v1/verify", {
           method: "POST",
-          body: { token_hash: tokenHash, type: "recovery" },
+          body: { [tokenField]: tokenValue, type: "recovery" },
         });
       },
 

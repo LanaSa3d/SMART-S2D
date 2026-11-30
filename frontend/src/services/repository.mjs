@@ -20,10 +20,10 @@ export async function validatePasswordReset(accessToken) {
   if (!data?.id) throw new Error("Invalid recovery session.");
 }
 
-export async function verifyPasswordRecoveryToken(tokenHash) {
+export async function verifyPasswordRecoveryToken(tokenValue, tokenField = "token_hash") {
   const client = getSupabaseClient();
   if (!client.auth.verifyRecoveryToken) throw new Error("This recovery link is not supported.");
-  const { data, error } = await client.auth.verifyRecoveryToken(tokenHash);
+  const { data, error } = await client.auth.verifyRecoveryToken(tokenValue, tokenField);
   throwIfError(error);
   const accessToken = data?.access_token;
   if (!accessToken) throw new Error("Invalid recovery session.");

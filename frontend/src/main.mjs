@@ -17,6 +17,7 @@ import { buildDocxHtml, buildRequirementsXml } from "./domain/exportModel.mjs";
 import { parseDocxRequirements, parsePastedRequirements, parseXmlRequirements } from "./domain/importModel.mjs";
 import { answerAssistantQuestion, buildRequirementDraft, getAssistantQuestion, getMissingTemplateFields } from "./domain/assistantModel.mjs";
 import { suggestSmartCategory, validateRequirementWriting } from "./domain/smartRules.mjs";
+import { parsePasswordRecoveryUrl } from "./domain/passwordRecovery.mjs";
 import {
   REQUIREMENT_TAXONOMIES,
   SOFTWARE_CATEGORY_TEMPLATES,
@@ -184,19 +185,12 @@ async function init() {
 }
 
 async function initializePasswordRecovery() {
-  const url = new URL(location.href);
-  const fragment = new URLSearchParams(url.hash.slice(1));
-  const recoveryType = fragment.get("type") ?? url.searchParams.get("type");
-  const isRecovery = recoveryType === "recovery";
-  const expired = fragment.get("error_code") === "otp_expired" || url.searchParams.get("error_code") === "otp_expired";
-  if (!isRecovery && !expired) return false;
+  const recovery = parsePasswordRecoveryUrl(location.href);
+  if (!recovery.isRecovery && !recovery.expired) return false;
 
-  url.hash = "";
-  for (const key of ["error", "error_code", "error_description"]) url.searchParams.delete(key);
-  history.replaceState(history.state, "", url);
-  let token = fragment.get("access_token") ?? url.searchParams.get("access_token");
-  const tokenHash = url.searchParams.get("token_hash") ?? fragment.get("token_hash");
-  if (isRecovery && token && !expired) {
+  history.replaceState(history.state, "", recovery.cleanUrl);
+  let token = recovery.accessToken;
+  if (recovery.isRecovery && token && !recovery.expired) {
     try {
       await validatePasswordReset(token);
       state.recoveryAccessToken = token;
@@ -206,19 +200,30 @@ async function initializePasswordRecovery() {
       // A rejected recovery token must not become a workspace session.
     }
   }
-  if (isRecovery && tokenHash && !expired) {
+  if (recovery.isRecovery && recovery.tokenHash && !recovery.expired) {
     try {
-      token = await verifyPasswordRecoveryToken(tokenHash);
+      token = await verifyPasswordRecoveryToken(recovery.tokenHash, "token_hash");
       await validatePasswordReset(token);
       state.recoveryAccessToken = token;
       state.authMode = "resetPassword";
       return true;
     } catch {
       // A rejected recovery token must not become a workspace session.
+    }
+  }
+  if (recovery.isRecovery && recovery.token && !recovery.expired) {
+    try {
+      token = await verifyPasswordRecoveryToken(recovery.token, "token");
+      await validatePasswordReset(token);
+      state.recoveryAccessToken = token;
+      state.authMode = "resetPassword";
+      return true;
+    } catch {
+      // Continue to the invalid-link message below.
     }
   }
   state.authMode = "forgotPassword";
-  state.error = "This email link is invalid or expired. Request a new reset link.";
+  state.error = recovery.errorDescription || "This email link is invalid or expired. Request a new reset link.";
   return true;
 }
 
@@ -466,9 +471,8 @@ function bindPasswordRecovery(form) {
         state.recoveryAccessToken = "";
         showAuthMode("signIn", "", "Password updated. Sign in with your new password.");
       } else {
-        const redirectUrl = new URL(location.pathname, location.origin);
-        redirectUrl.search = "";
-        redirectUrl.hash = "";
+        const redirectUrl = new URL("/", location.origin);
+        redirectUrl.searchParams.set("recovery", "1");
         await sendPasswordReset(email.value.trim(), redirectUrl.href);
         status.textContent = "If an account exists for this email, you’ll receive a reset link shortly.";
       }
