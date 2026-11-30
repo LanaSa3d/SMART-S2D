@@ -11,11 +11,13 @@ describe("app config", () => {
     globalThis.SMART_S2D_CONFIG = {
       SUPABASE_URL: "https://example.supabase.co",
       SUPABASE_ANON_KEY: "anon-key",
+      APP_URL: "https://app.example.com",
     };
 
     assert.deepEqual(getAppConfig(), {
       supabaseUrl: "https://example.supabase.co",
       supabaseAnonKey: "anon-key",
+      appUrl: "https://app.example.com",
       localMode: false,
     });
     assert.equal(hasSupabaseConfig(), true);

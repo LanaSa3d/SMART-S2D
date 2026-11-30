@@ -473,7 +473,7 @@ function bindPasswordRecovery(form) {
       } else {
         // Keep this identical to the production/local redirect allow-list entry.
         // Supabase adds the recovery credentials to the returned URL.
-        const redirectUrl = new URL("/", location.origin);
+        const redirectUrl = new URL("/", getAppConfig().appUrl || location.origin);
         await sendPasswordReset(email.value.trim(), redirectUrl.href);
         status.textContent = "If an account exists for this email, you’ll receive a reset link shortly.";
       }
