@@ -179,6 +179,16 @@ async function executeLocalRpc(name, payload) {
     writeLocalDb(db);
     return { data: organization.invite_code, error: null };
   }
+  if (name === "list_organization_members") {
+    const members = db.organization_members
+      .filter((member) => member.organization_id === payload.org_id)
+      .map((member) => {
+        const profile = db.profiles.find((item) => item.id === member.user_id);
+        return { ...member, full_name: profile?.full_name ?? "", email: profile?.email ?? "" };
+      })
+      .sort((left, right) => String(left.created_at).localeCompare(String(right.created_at)));
+    return { data: members, error: null };
+  }
   if (name === "add_organization_member_by_email") {
     const profile = db.profiles.find((item) => item.email.toLowerCase() === payload.member_email.toLowerCase());
     if (!profile) return { data: null, error: { message: "No local account uses that email." } };

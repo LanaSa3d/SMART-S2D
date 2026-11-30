@@ -363,6 +363,33 @@ begin
 end;
 $$;
 
+create or replace function public.list_organization_members(org_id uuid)
+returns table (
+  id uuid,
+  user_id uuid,
+  full_name text,
+  email text,
+  role text,
+  created_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.can_manage_users(org_id) then
+    raise exception 'Only organization administrators can view members.';
+  end if;
+
+  return query
+  select member.id, member.user_id, profile.full_name, profile.email, member.role, member.created_at
+  from public.organization_members member
+  join public.profiles profile on profile.id = member.user_id
+  where member.organization_id = org_id
+  order by member.created_at;
+end;
+$$;
+
 create or replace function public.regenerate_organization_invite_code(org_id uuid, next_code text)
 returns text
 language plpgsql

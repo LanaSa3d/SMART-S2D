@@ -188,19 +188,26 @@ export async function regenerateOrganizationInviteCode(organizationId) {
 
 export async function listOrganizationMembers(organizationId) {
   const client = getSupabaseClient();
-  const { data, error } = await client
+  const directory = await client.rpc("list_organization_members", { org_id: organizationId });
+  if (!directory.error) return (directory.data ?? []).map(mapOrganizationMember);
+
+  const fallback = await client
     .from("organization_members")
     .select("id, user_id, role, profiles(full_name,email)")
     .eq("organization_id", organizationId)
     .order("created_at", { ascending: true });
-  throwIfError(error);
-  return (data ?? []).map((member) => ({
+  throwIfError(fallback.error);
+  return (fallback.data ?? []).map(mapOrganizationMember);
+}
+
+function mapOrganizationMember(member) {
+  return {
     id: member.id,
     user_id: member.user_id,
     role: member.role,
-    full_name: member.profiles?.full_name ?? "",
-    email: member.profiles?.email ?? "",
-  }));
+    full_name: member.full_name ?? member.profiles?.full_name ?? "",
+    email: member.email ?? member.profiles?.email ?? "",
+  };
 }
 
 export async function addOrganizationMemberByEmail(organizationId, email, role) {

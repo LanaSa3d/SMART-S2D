@@ -253,9 +253,15 @@ async function loadProjects() {
     return;
   }
 
-  state.organizationMembers = canManageUsers(state.selectedOrganization.role)
-    ? await listOrganizationMembers(state.selectedOrganization.id)
-    : [];
+  if (canManageUsers(state.selectedOrganization.role)) {
+    try {
+      state.organizationMembers = await listOrganizationMembers(state.selectedOrganization.id);
+    } catch {
+      state.organizationMembers = [];
+    }
+  } else {
+    state.organizationMembers = [];
+  }
   state.projects = await listProjects(state.selectedOrganization.id);
   if (!state.selectedProject && state.projects.length) {
     state.selectedProject = state.projects[0];
