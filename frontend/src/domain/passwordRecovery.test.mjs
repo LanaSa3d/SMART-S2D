@@ -23,4 +23,11 @@ describe("password recovery links", () => {
     assert.equal(result.expired, true);
     assert.equal(result.errorDescription, "Link expired");
   });
+
+  it("treats every Supabase recovery error as an invalid link", () => {
+    const result = parsePasswordRecoveryUrl("https://s2d.alaasi.dev/?error=access_denied&error_description=Invalid+link");
+
+    assert.equal(result.expired, true);
+    assert.equal(result.errorDescription, "Invalid link");
+  });
 });

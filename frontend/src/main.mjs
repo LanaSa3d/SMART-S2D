@@ -471,8 +471,9 @@ function bindPasswordRecovery(form) {
         state.recoveryAccessToken = "";
         showAuthMode("signIn", "", "Password updated. Sign in with your new password.");
       } else {
+        // Keep this identical to the production/local redirect allow-list entry.
+        // Supabase adds the recovery credentials to the returned URL.
         const redirectUrl = new URL("/", location.origin);
-        redirectUrl.searchParams.set("recovery", "1");
         await sendPasswordReset(email.value.trim(), redirectUrl.href);
         status.textContent = "If an account exists for this email, you’ll receive a reset link shortly.";
       }

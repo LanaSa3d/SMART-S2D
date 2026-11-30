@@ -12,6 +12,7 @@ export function parsePasswordRecoveryUrl(href) {
   const token = value("token");
   const type = value("type");
   const recoveryMarker = value("recovery") === "1";
+  const error = value("error");
   const errorCode = value("error_code");
   const errorDescription = value("error_description").replaceAll("+", " ");
 
@@ -21,7 +22,7 @@ export function parsePasswordRecoveryUrl(href) {
 
   return {
     isRecovery: type === "recovery" || recoveryMarker || Boolean(accessToken || tokenHash || token),
-    expired: errorCode === "otp_expired",
+    expired: Boolean(error || errorCode),
     errorDescription,
     accessToken,
     tokenHash,
