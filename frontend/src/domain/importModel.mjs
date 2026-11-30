@@ -10,12 +10,10 @@ export function parseXmlRequirements(xmlText, sourceName = "requirements.xml") {
   const text = String(xmlText ?? "").trim();
   if (!text) return { candidates: [], warnings: ["The XML file is empty."] };
 
-  const statements = [];
-  const elementPattern = /<(?:formal_statement|statement|requirement|description)(?:\s[^>]*)?>([\s\S]*?)<\/(?:formal_statement|statement|requirement|description)>/gi;
-  for (const match of text.matchAll(elementPattern)) {
-    const value = decodeXml(stripXmlTags(match[1])).trim();
-    if (value) statements.push(value);
-  }
+  const statements = extractXmlElements(text, "formal_statement");
+  if (!statements.length) statements.push(...extractXmlElements(text, "statement"));
+  if (!statements.length) statements.push(...extractXmlElements(text, "description"));
+  if (!statements.length) statements.push(...extractXmlElements(text, "requirement"));
 
   if (!statements.length) {
     return { candidates: [], warnings: ["No requirement statements were found in the XML file."] };
@@ -58,7 +56,7 @@ export function parseCsvRequirements(csvText, sourceName = "requirements.csv") {
 }
 
 export function parseDocxRequirements(documentText = "", sourceName = "requirements.docx") {
-  const statements = splitRequirementText(documentText);
+  const statements = splitRequirementText(documentText).filter(isRequirementStatement);
   return statements.length
     ? buildCandidateResult(statements, "DOCX", sourceName)
     : { candidates: [], warnings: ["No readable requirement statements were found in the DOCX file."] };
@@ -85,9 +83,27 @@ function createCandidate(rawText, sourceType, sourceName, index, title = "") {
 
 function splitRequirementText(text) {
   return String(text ?? "")
-    .split(/\r?\n|(?<=\.)\s+(?=The\s+software\s+(?:shall|should|must)\s+)/i)
+    .split(/\r?\n|(?<=[.!?])\s+(?=(?:The|This|A|An)\s+)/i)
     .map((line) => line.replace(/^\s*(?:\d+[\).\s-]+|[-*]\s+)/, "").trim())
     .filter(Boolean);
+}
+
+function isRequirementStatement(value) {
+  const text = String(value ?? "").trim();
+  if (text.length < 12) return false;
+  return /\b(?:shall|should|must)\b/i.test(text)
+    || /^(?:REQ[-\s:]?\d+|FR[-\s:]?\d+|NFR[-\s:]?\d+)\b/i.test(text)
+    || /^as\s+(?:a|an)\s+.+?\s+i\s+(?:want|need)\s+to\b/i.test(text);
+}
+
+function extractXmlElements(text, tagName) {
+  const values = [];
+  const pattern = new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tagName}>`, "gi");
+  for (const match of text.matchAll(pattern)) {
+    const value = decodeXml(stripXmlTags(match[1])).trim();
+    if (value && !values.includes(value)) values.push(value);
+  }
+  return values;
 }
 
 function deriveTitle(rawText) {

@@ -58,4 +58,32 @@ describe("requirement import candidates", () => {
     assert.equal(result.candidates.length, 2);
     assert.equal(result.candidates[0].sourceType, "DOCX");
   });
+
+  it("ignores DOCX headings and explanatory paragraphs", () => {
+    const result = parseDocxRequirements(`
+      Online Store Requirements
+      These requirements describe what customers can do in an online store.
+      Browsing products
+      The online store shall allow customers to browse products by category.
+      2. The online store shall let customers track an order.
+    `);
+
+    assert.equal(result.candidates.length, 2);
+    assert.match(result.candidates[0].rawText, /browse products/i);
+    assert.match(result.candidates[1].rawText, /track an order/i);
+  });
+
+  it("prefers XML formal statements over wrapper descriptions", () => {
+    const result = parseXmlRequirements(`
+      <requirements>
+        <requirement>
+          <description>Authentication requirement</description>
+          <formal_statement>The portal shall verify user credentials.</formal_statement>
+        </requirement>
+      </requirements>
+    `);
+
+    assert.equal(result.candidates.length, 1);
+    assert.equal(result.candidates[0].rawText, "The portal shall verify user credentials.");
+  });
 });

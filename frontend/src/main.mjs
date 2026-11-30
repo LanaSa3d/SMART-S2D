@@ -116,6 +116,8 @@ const state = {
   importSource: "Manual",
   importCandidates: [],
   importFileName: "",
+  importFileType: "XML",
+  activeImportCandidateId: "",
   filters: {
     keyword: "",
     subject: "",
@@ -935,6 +937,8 @@ function renderDashboard() {
 function renderWizard() {
   const missing = getMissingTemplateFields(state.templateValues);
   const importMode = ["XML", "DOCX"].includes(state.importSource);
+  const activeCandidate = getActiveImportCandidate();
+  const candidateAlreadySaved = Boolean(activeCandidate?.savedRequirementId);
   return `
     <section class="panel requirement-studio studio-flow" aria-labelledby="studio-flow-title">
       <h2 id="studio-flow-title">Write &amp; Review</h2>
@@ -946,7 +950,7 @@ function renderWizard() {
         <div class="studio-sources" role="group" aria-label="Requirement source">
           <button type="button" aria-pressed="${state.importSource === "Manual"}" data-action="set-source" data-source="Manual">Form editor</button>
           <button type="button" aria-pressed="${state.importSource === "Paste"}" data-action="set-source" data-source="Paste">Text editor</button>
-          <button type="button" aria-pressed="${importMode}" data-action="set-source" data-source="XML">Import requirements</button>
+          <button type="button" aria-pressed="${importMode}" data-action="set-source" data-source="${state.importFileType}">Import requirements</button>
         </div>
         ${state.importSource === "Manual" ? "" : renderImportPanel()}
         <div class="studio-category">
@@ -959,9 +963,10 @@ function renderWizard() {
         </div>
         ${renderTemplateForm()}
         ${state.importSource === "Manual" ? `<div class="button-row contextual-assistant-action"><button class="ghost-button" type="button" data-action="assistant-review-form"><i data-lucide="sparkles"></i> Review this form with the assistant</button></div>` : ""}
-        ${missing.length ? `<p class="studio-required-note" role="status"><strong>Complete before review:</strong> ${missing.map(escapeHtml).join(", ")}.</p>` : ""}
+        <p class="studio-required-note" data-missing-fields role="status" ${missing.length ? "" : "hidden"}><strong>Complete before review:</strong> <span>${missing.map(escapeHtml).join(", ")}</span>.</p>
+        ${candidateAlreadySaved ? `<p class="studio-saved-note" role="status">${escapeHtml(activeCandidate.savedCode)} was saved from this imported candidate. Choose another candidate to create a new requirement.</p>` : ""}
         <div class="studio-review-actions">
-          <button class="primary-button" type="button" data-studio-step="review" ${missing.length ? "disabled" : ""}>Review statement →</button>
+          <button class="primary-button" type="button" data-studio-step="review" data-completion-control ${missing.length || candidateAlreadySaved ? "disabled" : ""}>Review statement →</button>
         </div>
       </div>
 
@@ -971,12 +976,30 @@ function renderWizard() {
         <div class="studio-review-actions">
           <button class="ghost-button" type="button" data-studio-step="write">Back to writing</button>
           <button class="secondary-button" type="button" data-action="copy-statement">Copy statement</button>
-          <button class="primary-button" type="button" data-action="save-requirement" ${missing.length ? "disabled" : ""}>Save requirement</button>
+          <button class="primary-button" type="button" data-action="save-requirement" data-completion-control ${missing.length || candidateAlreadySaved ? "disabled" : ""}>Save requirement</button>
         </div>
         <p class="studio-copy-status" data-studio-copy-status role="status"></p>
       </div>
     </section>
   `;
+}
+
+function getActiveImportCandidate() {
+  return state.importCandidates.find((candidate) => candidate.tempId === state.activeImportCandidateId) ?? null;
+}
+
+function updateWizardCompletionState() {
+  const missing = getMissingTemplateFields(state.templateValues);
+  const alreadySaved = Boolean(getActiveImportCandidate()?.savedRequirementId);
+  const note = root.querySelector("[data-missing-fields]");
+  if (note) {
+    note.hidden = missing.length === 0;
+    const list = note.querySelector("span");
+    if (list) list.textContent = missing.join(", ");
+  }
+  root.querySelectorAll("[data-completion-control]").forEach((button) => {
+    button.disabled = missing.length > 0 || alreadySaved;
+  });
 }
 
 function renderStudioPreview(showDetails = false) {
@@ -1019,16 +1042,19 @@ function renderImportPanel() {
   return `
     <div class="import-panel">
       <div class="import-type-switch" role="group" aria-label="Import file type">
-        <button type="button" data-action="set-source" data-source="XML" aria-pressed="${state.importSource === "XML"}">XML</button>
-        <button type="button" data-action="set-source" data-source="DOCX" aria-pressed="${state.importSource === "DOCX"}">DOCX</button>
+        <button type="button" data-action="set-import-type" data-source="XML" aria-pressed="${state.importFileType === "XML"}">XML</button>
+        <button type="button" data-action="set-import-type" data-source="DOCX" aria-pressed="${state.importFileType === "DOCX"}">DOCX</button>
       </div>
-      <label class="file-drop">
-        <i data-lucide="upload" aria-hidden="true"></i>
-        <span><strong>${state.importFileName ? escapeHtml(state.importFileName) : `Choose a ${state.importSource} file`}</strong><small>The imported requirements remain editable before saving.</small></span>
-        <input type="file" data-import-file accept="${state.importSource === "XML" ? ".xml,text/xml,application/xml" : ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"}" />
-      </label>
+      <div class="file-import-row">
+        <label class="file-drop">
+          <i data-lucide="${state.importFileType === "XML" ? "file-code-2" : "file-text"}" aria-hidden="true"></i>
+          <span><strong>${state.importFileName ? escapeHtml(state.importFileName) : `Choose a ${state.importFileType} file`}</strong><small>${state.importFileName ? "The file stays available until you remove it." : "The imported requirements remain editable before saving."}</small></span>
+          <input type="file" data-import-file accept="${state.importFileType === "XML" ? ".xml,text/xml,application/xml" : ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"}" />
+        </label>
+        ${state.importFileName ? `<button class="icon-button danger remove-import-file" type="button" data-action="remove-import-file" title="Remove imported file" aria-label="Remove ${escapeHtml(state.importFileName)}"><i data-lucide="trash-2"></i></button>` : ""}
+      </div>
       <div class="candidate-list">
-        ${state.importCandidates.map((candidate, index) => `<article class="candidate-card"><strong>${escapeHtml(candidate.tempId)} ${escapeHtml(candidate.title)}</strong><span>${escapeHtml(candidate.rawText)}</span><div class="button-row"><button type="button" class="tiny-button" data-action="use-import-candidate" data-index="${index}">Use in form</button><button type="button" class="tiny-button" data-action="assistant-import-candidate" data-index="${index}"><i data-lucide="sparkles"></i> Ask assistant</button></div></article>`).join("")}
+        ${state.importCandidates.map((candidate, index) => `<article class="candidate-card ${candidate.savedRequirementId ? "is-saved" : ""}"><div class="candidate-heading"><strong>${escapeHtml(candidate.tempId)} ${escapeHtml(candidate.title)}</strong><div class="candidate-heading-actions">${candidate.savedRequirementId ? `<span class="status-badge">Saved as ${escapeHtml(candidate.savedCode)}</span>` : ""}<button type="button" class="icon-button danger candidate-remove" data-action="remove-import-candidate" data-index="${index}" title="Remove imported requirement" aria-label="Remove ${escapeHtml(candidate.tempId)}"><i data-lucide="trash-2"></i></button></div></div><span>${escapeHtml(candidate.rawText)}</span><div class="button-row"><button type="button" class="tiny-button" data-action="use-import-candidate" data-index="${index}" ${candidate.savedRequirementId ? "disabled" : ""}>Use in form</button><button type="button" class="tiny-button" data-action="assistant-import-candidate" data-index="${index}" ${candidate.savedRequirementId ? "disabled" : ""}><i data-lucide="sparkles"></i> Ask assistant</button></div></article>`).join("")}
       </div>
     </div>
   `;
@@ -1678,6 +1704,7 @@ function bindEvents() {
         preview.innerHTML = renderStudioPreview(Boolean(preview.querySelector("details[open]")));
         root.querySelector("[data-studio-copy-status]").textContent = "";
       }
+      updateWizardCompletionState();
     });
   });
 
@@ -1742,6 +1769,8 @@ async function handleAction(event) {
   if (action === "assistant-import-candidate") {
     const candidate = state.importCandidates[Number(element.dataset.index)];
     if (!candidate) return;
+    if (candidate.savedRequirementId) return;
+    state.activeImportCandidateId = candidate.tempId;
     state.assistantOpen = true;
     handleAssistantMessage(candidate.rawText, state.importSource);
     render();
@@ -1820,11 +1849,31 @@ async function handleAction(event) {
   if (action === "use-import-candidate") {
     const candidate = state.importCandidates[Number(element.dataset.index)];
     if (candidate) {
+      if (candidate.savedRequirementId) return;
+      state.activeImportCandidateId = candidate.tempId;
       applyAssistantDraft(candidate.rawText, state.importSource);
       state.notice = `${candidate.tempId} loaded into the editable form.`;
       state.noticeModule = "wizard";
       render();
     }
+    return;
+  }
+
+  if (action === "remove-import-candidate") {
+    const index = Number(element.dataset.index);
+    const candidate = state.importCandidates[index];
+    if (!candidate) return;
+    state.importCandidates = state.importCandidates.filter((_, candidateIndex) => candidateIndex !== index);
+    if (state.activeImportCandidateId === candidate.tempId) {
+      state.activeImportCandidateId = "";
+      state.assistantFormDraft = null;
+      state.assistantReadyDraft = null;
+      state.assistantInterview = null;
+      state.templateValues = { ...getDefaultTemplateValues(state.selectedCategory), sourceType: state.importSource };
+    }
+    state.notice = `${candidate.tempId} removed from this import.`;
+    state.noticeModule = "wizard";
+    render();
     return;
   }
 
@@ -1967,8 +2016,21 @@ async function handleAction(event) {
     if (action === "set-source") {
       state.importSource = element.dataset.source;
       state.templateValues = { ...state.templateValues, sourceType: state.importSource };
+      if (!["XML", "DOCX"].includes(state.importSource)) state.activeImportCandidateId = "";
+    }
+    if (action === "set-import-type") {
+      if (state.importFileName) throw new Error("Remove the current imported file before changing its type.");
+      state.importFileType = element.dataset.source;
+      state.importSource = state.importFileType;
+      state.templateValues = { ...state.templateValues, sourceType: state.importSource };
+    }
+    if (action === "remove-import-file") {
       state.importCandidates = [];
       state.importFileName = "";
+      state.activeImportCandidateId = "";
+      state.templateValues = { ...getDefaultTemplateValues(state.selectedCategory), sourceType: state.importSource };
+      state.notice = "Imported file removed. You can choose another file.";
+      state.noticeModule = "wizard";
     }
     if (action === "save-requirement") await handleSaveRequirement();
     if (action === "select-requirement") state.selectedRequirementId = element.dataset.id;
@@ -2292,7 +2354,7 @@ function continueAssistantInterview() {
 function applyReadyAssistantDraft() {
   const draft = state.assistantReadyDraft;
   state.selectedCategory = draft.category;
-  state.importSource = "Paste";
+  state.importSource = draft.values.sourceType || "Paste";
   state.templateValues = { ...draft.values };
 }
 
@@ -2305,8 +2367,10 @@ function applyAssistantDraft(text, sourceType) {
 
 async function handleImportFile(file) {
   state.importFileName = file.name;
+  state.importSource = state.importFileType;
+  state.activeImportCandidateId = "";
   let result;
-  if (state.importSource === "XML") {
+  if (state.importFileType === "XML") {
     result = parseXmlRequirements(await file.text(), file.name);
   } else {
     if (!globalThis.JSZip) throw new Error("The DOCX reader is still loading. Try selecting the file again in a moment.");
@@ -2335,6 +2399,10 @@ async function handleSaveRequirement() {
 
   const missing = getMissingTemplateFields(state.templateValues);
   if (missing.length) throw new Error(`Complete these fields before saving: ${missing.join(", ")}.`);
+  const importCandidate = getActiveImportCandidate();
+  if (importCandidate?.savedRequirementId) {
+    throw new Error(`${importCandidate.tempId} was already saved as ${importCandidate.savedCode}. Choose another imported requirement.`);
+  }
 
   const formalStatement = buildTemplateStatement(state.selectedCategory, state.templateValues);
   const validation = validateRequirementWriting(formalStatement);
@@ -2346,7 +2414,11 @@ async function handleSaveRequirement() {
   if (existingRequirement && !canEditRequirement(state.selectedOrganization.role, existingRequirement, state.session?.user?.id)) {
     throw new Error("You can update only requirements that you created.");
   }
-  const nextCode = existingRequirement?.requirement_code ?? `REQ-${String(state.requirements.length + 1).padStart(3, "0")}`;
+  const nextNumber = state.requirements.reduce((maximum, requirement) => {
+    const number = Number(String(requirement.requirement_code ?? "").match(/^REQ-(\d+)$/i)?.[1] ?? 0);
+    return Math.max(maximum, number);
+  }, 0) + 1;
+  const nextCode = existingRequirement?.requirement_code ?? `REQ-${String(nextNumber).padStart(3, "0")}`;
   const payload = {
     organization_id: state.selectedOrganization.id,
     project_id: state.selectedProject.id,
@@ -2380,6 +2452,11 @@ async function handleSaveRequirement() {
   state.selectedRequirementId = "";
   state.notice = `${saved.requirement_code} ${existingRequirement ? "updated" : "saved"} in ${state.selectedProject.name}.`;
   state.noticeModule = "wizard";
+  if (importCandidate && !existingRequirement) {
+    state.importCandidates = state.importCandidates.map((candidate) => candidate.tempId === importCandidate.tempId
+      ? { ...candidate, savedRequirementId: saved.id, savedCode: saved.requirement_code }
+      : candidate);
+  }
   if (assistantDraft) {
     state.assistantLastRequirement = {
       category: state.selectedCategory,
