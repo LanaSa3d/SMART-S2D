@@ -1,5 +1,12 @@
 import { getSupabaseClient } from "./supabaseClient.mjs";
-import { generateInviteCode, normalizeInviteCode } from "../domain/accessModel.mjs";
+import { canManageUsers, generateInviteCode, normalizeInviteCode } from "../domain/accessModel.mjs";
+
+const ORGANIZATION_FIELDS = "id,name,description,created_by,created_at,updated_at";
+
+function withoutInviteCode(organization) {
+  const { invite_code, ...company } = organization;
+  return company;
+}
 
 export async function sendPasswordReset(email, redirectTo) {
   if (!getSupabaseClient().auth.sendPasswordReset) throw new Error("Email delivery is unavailable in local mode.");
@@ -98,17 +105,34 @@ export async function listOrganizations() {
   const client = getSupabaseClient();
   const { data, error } = await client
     .from("organization_members")
-    .select("role, organizations(*)")
+    .select(`role, organizations(${ORGANIZATION_FIELDS})`)
     .eq("user_id", session.user.id)
     .order("created_at", { ascending: true });
   throwIfError(error);
 
-  return (data ?? [])
+  const memberships = (data ?? [])
     .filter((row) => row.organizations)
     .map((row) => ({
-      ...row.organizations,
+      ...withoutInviteCode(row.organizations),
       role: row.role,
     }));
+
+  if (!memberships.some(({ role }) => canManageUsers(role))) return memberships;
+  let { data: inviteCodes, error: inviteError } = await client.rpc("list_admin_organization_invite_codes");
+  if (inviteError?.code === "PGRST202") {
+    // The frontend can go live before the database migration, which restricts direct column reads.
+    inviteCodes = await Promise.all(memberships.filter(({ role }) => canManageUsers(role)).map(async ({ id }) => {
+      const { data, error } = await client.from("organizations").select("invite_code").eq("id", id).single();
+      throwIfError(error);
+      return { organization_id: id, invite_code: data?.invite_code };
+    }));
+  } else {
+    throwIfError(inviteError);
+  }
+  const codesByOrganization = new Map((inviteCodes ?? []).map(({ organization_id, invite_code }) => [organization_id, invite_code]));
+  return memberships.map((company) => canManageUsers(company.role)
+    ? { ...company, invite_code: codesByOrganization.get(company.id) }
+    : company);
 }
 
 export async function createOrganization(name, description = "") {
@@ -121,8 +145,8 @@ export async function createOrganization(name, description = "") {
   for (let attempt = 0; attempt < 3 && !organization; attempt += 1) {
     const result = await client
       .from("organizations")
-      .insert({ name, description, invite_code: generateInviteCode(), created_by: user.id })
-      .select()
+      .insert({ name, description, created_by: user.id })
+      .select(ORGANIZATION_FIELDS)
       .single();
     organization = result.data;
     organizationError = result.error;
@@ -140,7 +164,7 @@ export async function createOrganization(name, description = "") {
     throwIfError(memberError);
   }
 
-  return { ...organization, role: "Admin" };
+  return { ...withoutInviteCode(organization), role: "Admin" };
 }
 
 export async function updateOrganization(id, payload) {
@@ -149,17 +173,18 @@ export async function updateOrganization(id, payload) {
     .from("organizations")
     .update(payload)
     .eq("id", id)
-    .select()
+    .select(ORGANIZATION_FIELDS)
     .single();
   throwIfError(error);
+  const organization = withoutInviteCode(data);
   await writeAuditLog({
     organization_id: data.id,
     action: "update",
     entity_type: "organization",
     entity_id: data.id,
-    after_data: data,
+    after_data: organization,
   });
-  return data;
+  return organization;
 }
 
 export async function deleteOrganization(organization) {
@@ -173,7 +198,7 @@ export async function joinOrganizationByCode(inviteCode) {
   const { data, error } = await client
     .rpc("join_organization_by_code", { join_code: normalizeInviteCode(inviteCode) });
   throwIfError(error);
-  return data?.[0] ?? null;
+  return data?.[0] ? withoutInviteCode(data[0]) : null;
 }
 
 export async function regenerateOrganizationInviteCode(organizationId) {

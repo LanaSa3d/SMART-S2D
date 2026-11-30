@@ -92,6 +92,8 @@ This creates the tables, seed taxonomy data, helper functions, triggers, Row Lev
 
 Important: keep Row Level Security enabled. If a new account can see another account's companies or projects, rerun `database/supabase_phase1.sql` so the latest membership policies are applied.
 
+Apply `database/admin_only_invite_codes.sql` after `database/supabase_phase1.sql` for new databases. For an existing deployment, release the frontend first, then apply the migration in Supabase. Older builds use wildcard organization queries that will fail once direct access to invite codes is removed.
+
 ### 3. Disable email confirmation for testing
 
 In Supabase:

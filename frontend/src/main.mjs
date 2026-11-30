@@ -237,10 +237,10 @@ function completeWorkspaceTour() {
 
 async function loadWorkspace() {
   state.organizations = await listOrganizations();
-  if (!state.selectedOrganization && state.organizations.length) {
-    state.selectedOrganization = state.organizations[0];
-    state.activeRole = state.selectedOrganization.role ?? state.activeRole;
-  }
+  const selected = state.organizations.find(({ id }) => id === state.selectedOrganization?.id);
+  if (!selected) state.selectedProject = null;
+  state.selectedOrganization = selected ?? state.organizations[0] ?? null;
+  state.activeRole = state.selectedOrganization?.role ?? "Analyst";
   await loadProjects();
 }
 
@@ -682,8 +682,21 @@ function renderFeedback() {
 
 function renderWorkspaceDashboard() {
   const canManageOrg = canManageOrganization(state.selectedOrganization?.role);
+  const compactCompany = state.selectedOrganization && !canManageUsers(state.selectedOrganization.role);
+  const showCompanyBeforeProjects = compactCompany && canManageOrg;
   const canCreateProjects = canCreateProject(state.selectedOrganization?.role);
   const editingProject = state.projects.find((project) => project.id === state.editingProjectId);
+  const companyPanel = state.selectedOrganization && canManageOrg ? `
+    <article class="panel workspace-company-controls">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Company Controls</p>
+          <h2>${escapeHtml(state.selectedOrganization.name)}</h2>
+        </div>
+        <span class="count-pill">${escapeHtml(state.selectedOrganization.role ?? "Member")}</span>
+      </div>
+      ${renderOrganizationManagement()}
+    </article>` : "";
   return `
     <p class="glass-map-intro">Set up a company, open a project, and start capturing requirements.</p>
     <ol class="glass-map" aria-label="Workspace setup progress">
@@ -696,7 +709,7 @@ function renderWorkspaceDashboard() {
       </li>
       <li><span class="glass-map-marker" aria-hidden="true">3</span><strong>Requirements</strong></li>
     </ol>
-    <section class="workspace-grid">
+    <section class="workspace-grid${compactCompany ? " workspace-grid-compact-company" : ""}">
       <article class="panel workspace-companies">
         <div class="section-heading">
           <h2>Company setup</h2>
@@ -707,6 +720,8 @@ function renderWorkspaceDashboard() {
           ${state.organizations.map(renderOrganizationCard).join("") || `<p class="muted">No companies yet.</p>`}
         </div>
       </article>
+
+      ${showCompanyBeforeProjects ? companyPanel : ""}
 
       <article class="panel workspace-projects ${state.selectedOrganization ? "" : "workspace-projects-empty"}">
         <div class="section-heading">
@@ -721,7 +736,7 @@ function renderWorkspaceDashboard() {
                 <button class="primary-button" data-action="create-project" type="button">Create project</button>
               </form>`
             : state.selectedOrganization
-              ? `<p class="muted">Your current company role can view assigned work but cannot create projects.</p>`
+              ? ""
             : `<div class="workspace-empty"><div><h3>No projects yet</h3><p>Select, create, or join a company to see its projects.</p></div></div>`
         }
         <div class="list-stack">
@@ -743,24 +758,7 @@ function renderWorkspaceDashboard() {
           : ""}
       </article>
 
-      ${
-        state.selectedOrganization
-          ? `<article class="panel workspace-company-controls">
-              <div class="section-heading">
-                <div>
-                  <p class="eyebrow">Company controls</p>
-                  <h2>${escapeHtml(state.selectedOrganization.name)}</h2>
-                </div>
-                <span class="count-pill">${escapeHtml(state.selectedOrganization.role ?? "Member")}</span>
-              </div>
-              ${
-                canManageOrg
-                  ? renderOrganizationManagement()
-                  : `<p class="muted">Only Admins control company details, invite codes, and membership. Use the project areas available to your assigned role.</p>`
-              }
-            </article>`
-          : ""
-      }
+      ${showCompanyBeforeProjects ? "" : companyPanel}
     </section>
   `;
 }
@@ -791,7 +789,7 @@ function renderOrganizationCard(organization) {
     <article class="record-card ${state.selectedOrganization?.id === organization.id ? "selected" : ""}">
       <strong>${escapeHtml(organization.name)}</strong>
       <span>${escapeHtml(organization.description || "No description")}</span>
-      <small>${escapeHtml(organization.role ?? "Member")} ${organization.invite_code ? `- Code ${escapeHtml(organization.invite_code)}` : ""}</small>
+      <small>${escapeHtml(organization.role ?? "Member")} ${canManageUsers(organization.role) && organization.invite_code ? `- Code ${escapeHtml(organization.invite_code)}` : ""}</small>
       <div class="button-row">
         <button class="tiny-button" data-action="select-organization" data-id="${organization.id}" type="button">Open</button>
         ${
@@ -834,11 +832,11 @@ function renderOrganizationManagement() {
         <input data-form-field="organizationUpdateDescription" value="${escapeHtml(state.selectedOrganization.description || "")}" placeholder="Description" />
         <button class="secondary-button" data-action="update-selected-organization" type="button">Save company changes</button>
       </form>
-      <div class="invite-panel">
+      ${canManageMembers ? `<div class="invite-panel">
         <span>Invite code</span>
         <strong>${escapeHtml(state.selectedOrganization.invite_code ?? "------")}</strong>
         <button class="secondary-button" data-action="regenerate-invite-code" type="button">Generate new code</button>
-      </div>
+      </div>` : ""}
       ${canManageMembers ? `<form class="stack-form">
         <label class="field"><span>Member email</span><input data-form-field="memberEmail" type="email" placeholder="name@example.com" /></label>
         <label class="field"><span>Role</span><select data-form-field="memberRole">
@@ -850,7 +848,7 @@ function renderOrganizationManagement() {
       <div class="member-list" aria-labelledby="company-members-title">
         <div class="member-list-heading"><h3 id="company-members-title">Company members</h3><span class="count-pill">${state.organizationMembers.length}</span></div>
         ${state.organizationMembers.map(renderOrganizationMember).join("") || `<p class="muted">No members loaded.</p>`}
-      </div>` : '<p class="muted member-access-note">Only Admins can add or remove company members.</p>'}
+      </div>` : ""}
     </div>
   `;
 }
@@ -2099,8 +2097,8 @@ async function handleDeleteOrganization(id) {
 
 async function handleRegenerateInviteCode() {
   if (!state.selectedOrganization) throw new Error("Select a company first.");
-  if (!canManageOrganization(state.selectedOrganization.role)) {
-    throw new Error("Only company managers can generate invite codes.");
+  if (!canManageUsers(state.selectedOrganization.role)) {
+    throw new Error("Only Admins can generate invite codes.");
   }
   const inviteCode = await regenerateOrganizationInviteCode(state.selectedOrganization.id);
   state.selectedOrganization = { ...state.selectedOrganization, invite_code: inviteCode };

@@ -1,4 +1,5 @@
 import { getAppConfig, hasSupabaseConfig } from "../config.mjs";
+import { generateInviteCode } from "../domain/accessModel.mjs";
 
 const SESSION_KEY = "smart-s2d.supabase.session.v2";
 const LOCAL_DB_KEY = "smart-s2d.local.database";
@@ -124,6 +125,11 @@ async function executeLocalQuery(query) {
         updated_at: new Date().toISOString(),
         ...input,
       };
+      if (query.table === "organizations" && existingIndex < 0 && !record.invite_code) {
+        do {
+          record.invite_code = generateInviteCode();
+        } while (table.some((company) => company.invite_code === record.invite_code));
+      }
       if (existingIndex >= 0) table[existingIndex] = { ...table[existingIndex], ...record };
       else table.push(record);
       return existingIndex >= 0 ? table[existingIndex] : record;
@@ -162,6 +168,14 @@ async function executeLocalRpc(name, payload) {
   const db = readLocalDb();
   const user = readSession()?.user;
   if (!user) return { data: null, error: { message: "You must be signed in to continue." } };
+  const isAdmin = (id) => db.organization_members.some((member) =>
+    member.organization_id === id && member.user_id === user.id && member.role === "Admin");
+
+  if (name === "list_admin_organization_invite_codes") {
+    return { data: db.organizations.filter(({ id }) => isAdmin(id)).map(({ id, invite_code }) => ({
+      organization_id: id, invite_code,
+    })), error: null };
+  }
 
   if (name === "join_organization_by_code") {
     const organization = db.organizations.find((item) => item.invite_code === payload.join_code);
@@ -170,9 +184,12 @@ async function executeLocalRpc(name, payload) {
       db.organization_members.push(localRecord({ organization_id: organization.id, user_id: user.id, role: "Software User" }));
     }
     writeLocalDb(db);
-    return { data: [{ ...organization, role: "Software User" }], error: null };
+    const { invite_code, ...company } = organization;
+    const membership = db.organization_members.find((member) => member.organization_id === company.id && member.user_id === user.id);
+    return { data: [{ ...company, role: membership.role }], error: null };
   }
   if (name === "regenerate_organization_invite_code") {
+    if (!isAdmin(payload.org_id)) return { data: null, error: { message: "Only Admins can generate invite codes." } };
     const organization = db.organizations.find((item) => item.id === payload.org_id);
     if (!organization) return { data: null, error: { message: "Company not found." } };
     organization.invite_code = payload.next_code;
@@ -574,6 +591,7 @@ async function readError(response) {
   try {
     const data = await response.json();
     return {
+      code: data.code,
       message:
         data.msg ||
         data.message ||

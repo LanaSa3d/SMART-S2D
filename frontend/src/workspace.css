@@ -302,6 +302,19 @@
 .workspace-atlas .workspace-company-controls .member-list { padding: 10px; }
 
 .workspace-company-controls .member-access-note { margin: 0; font-size: 12px; line-height: 1.45; }
+
+.workspace-atlas .main-surface:has(.workspace-grid-compact-company) {
+  width: min(100%, 1000px);
+}
+
+.workspace-atlas .workspace-grid-compact-company {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace-atlas .workspace-grid-compact-company .workspace-company-controls .management-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .member-list-heading,
 .company-member-row {
   display: grid;
