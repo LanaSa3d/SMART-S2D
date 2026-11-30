@@ -325,7 +325,7 @@ function renderMissingConfig() {
     <main class="setup-screen">
       <section class="setup-panel">
         <div class="brand-lockup">
-          <div class="hex-mark">S</div>
+          <img class="brand-mark" src="./src/brand/mark.png" alt="" width="68" height="68" />
           <div>
             <p class="eyebrow">Setup required</p>
             <h1>Connect SMART-S2D to Supabase</h1>
@@ -348,7 +348,7 @@ function renderAuth() {
       </section>
       <section class="auth-panel" aria-labelledby="auth-title">
         <div class="auth-card">
-          <h1 id="auth-title" class="auth-brand">SMART-<span>S2D</span></h1>
+          <h1 id="auth-title" class="auth-brand"><img src="./src/brand/wordmark.png" alt="SMART-S2D" /></h1>
           ${["forgotPassword", "resetPassword"].includes(state.authMode) ? renderPasswordRecovery() : `
           <div class="auth-tabs" role="group" aria-label="Account access">
             <button data-auth-mode="signIn" aria-pressed="${!isSignUp}" type="button">Sign in</button>
@@ -587,7 +587,7 @@ function renderWorkspaceHeader() {
   return `
     <header class="workspace-header">
       <button class="brand-row workspace-tour-trigger" type="button" data-action="start-workspace-tour" aria-label="SMART-S2D Workspace tour" aria-expanded="${state.workspaceTourStep !== null}" title="Start the Workspace tour">
-        <span class="hex-mark small" aria-hidden="true">S</span>
+        <img class="brand-mark" src="./src/brand/mark.png" alt="" width="36" height="36" />
         <span class="workspace-tour-brand-text">
           <strong>SMART-S2D</strong>
           <span>Support Software</span>

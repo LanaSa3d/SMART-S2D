@@ -79,25 +79,9 @@ pre {
   gap: 14px;
 }
 
-.hex-mark {
-  width: 68px;
-  height: 68px;
-  display: grid;
-  place-items: center;
-  clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%);
-  background:
-    linear-gradient(145deg, rgba(84, 223, 143, 0.18), rgba(119, 215, 255, 0.12)),
-    #08202a;
-  border: 1px solid var(--line-strong);
-  color: var(--green);
-  font-size: 28px;
-  font-weight: 900;
-}
-
-.hex-mark.small {
-  width: 44px;
-  height: 44px;
-  font-size: 17px;
+.brand-mark {
+  display: block;
+  flex: none;
 }
 
 h1,

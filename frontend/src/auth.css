@@ -54,15 +54,14 @@
 
 .auth-brand {
   margin: 0 0 clamp(28px, 3.95vw, 60px);
-  color: var(--auth-ink);
-  font-size: clamp(33px, 3.65vw, 64px);
-  font-weight: 820;
-  letter-spacing: -.024em;
-  line-height: 1;
-  white-space: nowrap;
 }
 
-.auth-brand span { color: var(--auth-accent); }
+.auth-brand img {
+  display: block;
+  width: min(100%, 420px);
+  height: auto;
+}
+
 .auth-visually-hidden {
   position: absolute;
   width: 1px;
@@ -303,7 +302,7 @@
   .auth-story::before { content: none; }
   .auth-story p { display: none; }
   .auth-panel { align-items: start; padding: 28px 20px 36px; }
-  .auth-brand { text-align: center; font-size: clamp(32px, 8vw, 51px); }
+  .auth-brand img { margin-inline: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .auth-screen button, .auth-screen input { transition: none; }

@@ -9,13 +9,6 @@
   background: radial-gradient(ellipse at 50% 8%, #16332d, #101719 65%);
 }
 
-.workspace-atlas .hex-mark.small {
-  clip-path: none;
-  border-radius: 12px;
-  background: #a1f4c9;
-  color: #142b22;
-}
-
 .workspace-atlas .panel {
   background: #182023;
   border-radius: 16px;
@@ -368,7 +361,6 @@
 .workspace-header .brand-row { gap: 9px; padding: 0; white-space: nowrap; }
 .workspace-header .brand-row strong { font-size: 14px; }
 .workspace-header .brand-row span { font-size: 11px; }
-.workspace-header .hex-mark.small { width: 36px; height: 38px; border-radius: 9px; }
 
 .workspace-header .module-nav {
   display: flex;
@@ -1113,15 +1105,11 @@
 }
 
 .workspace-header .workspace-tour-trigger .workspace-tour-brand-text { display: block; margin: 0; }
-.workspace-header .workspace-tour-trigger .hex-mark {
-  display: grid;
-  place-items: center;
-  margin: 0;
-  font-size: 17px;
+.workspace-header .workspace-tour-trigger .brand-mark {
   animation: workspace-badge-bob 1.35s ease-in-out 3;
 }
 
-.workspace-header .workspace-tour-trigger:is(:hover, :focus-visible) .hex-mark { transform: translateY(-2px); }
+.workspace-header .workspace-tour-trigger:is(:hover, :focus-visible) .brand-mark { transform: translateY(-2px); }
 @keyframes workspace-badge-bob { 50% { transform: translateY(-3px); } }
 
 .workspace-tour {
@@ -1156,8 +1144,8 @@
   .workspace-header .workspace-tour-trigger .workspace-tour-brand-text > span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .workspace-header .workspace-tour-trigger .hex-mark { animation: none; }
-  .workspace-header .workspace-tour-trigger:is(:hover, :focus-visible) .hex-mark { transform: none; }
+  .workspace-header .workspace-tour-trigger .brand-mark { animation: none; }
+  .workspace-header .workspace-tour-trigger:is(:hover, :focus-visible) .brand-mark { transform: none; }
 }
 
 /* Local workflow refinement: responsive records and assistant. */
